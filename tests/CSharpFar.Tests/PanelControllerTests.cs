@@ -401,48 +401,81 @@ public class PanelControllerTests
 
     // ── Column navigation ────────────────────────────────────────────────────
 
-    [Fact]
-    public void MoveCursorByColumn_Right_MovesToSameRowInNextColumn()
+    [Theory]
+    [InlineData(30, 1, 0, +1, 5, 6, 0)]
+    [InlineData(30, 7, 0, +1, 5, 12, 5)]
+    [InlineData(30, 7, 0, -1, 5, 2, 0)]
+    [InlineData(30, 8, 6, -1, 5, 3, 1)]
+    [InlineData(30, 9, 2, +1, 5, 14, 7)]
+    [InlineData(30, 3, 0, -1, 5, 0, 0)]
+    [InlineData(8, 4, 0, +1, 5, 7, 0)]
+    [InlineData(23, 17, 10, +1, 5, 22, 13)]
+    [InlineData(23, 22, 13, +1, 5, 22, 13)]
+    [InlineData(30, 9, 3, +1, 4, 13, 7)]
+    [InlineData(30, 5, 3, -1, 4, 1, 0)]
+    public void MoveCursorByColumn_MovesByColumnHeightAndScrollsWhenNeeded(
+        int itemCount, int cursor, int offset, int direction, int rowsPerColumn,
+        int expectedCursor, int expectedOffset)
     {
-        var (ctrl, state) = MakePanel(20);
-        state.CursorIndex = 1;
+        var (ctrl, state) = MakePanel(itemCount);
+        state.CursorIndex = cursor;
+        state.ScrollOffset = offset;
 
-        ctrl.MoveCursorByColumn(state, direction: +1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
+        ctrl.MoveCursorByColumn(state, direction, rowsPerColumn, columnCount: 2,
+            visibleRows: rowsPerColumn * 2);
 
-        Assert.Equal(6, state.CursorIndex);
+        Assert.Equal(expectedCursor, state.CursorIndex);
+        Assert.Equal(expectedOffset, state.ScrollOffset);
+        Assert.InRange(state.CursorIndex, state.ScrollOffset, state.ScrollOffset + rowsPerColumn * 2 - 1);
     }
 
     [Fact]
-    public void MoveCursorByColumn_LeftFromFirstColumn_MovesToFirstItem()
+    public void MoveCursorByColumn_RepeatedMovesPreserveVisualRow()
     {
-        var (ctrl, state) = MakePanel(20);
-        state.CursorIndex = 3;
+        var (ctrl, state) = MakePanel(40);
+        state.CursorIndex = 2;
 
-        ctrl.MoveCursorByColumn(state, direction: -1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
+        foreach (int expected in new[] { 7, 12, 17, 22, 27 })
+        {
+            ctrl.MoveCursorByColumn(state, +1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
+            Assert.Equal(expected, state.CursorIndex);
+            Assert.Equal(2, (state.CursorIndex - state.ScrollOffset) % 5);
+        }
+
+        foreach (int expected in new[] { 22, 17, 12, 7, 2 })
+        {
+            ctrl.MoveCursorByColumn(state, -1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
+            Assert.Equal(expected, state.CursorIndex);
+            Assert.Equal(2, (state.CursorIndex - state.ScrollOffset) % 5);
+        }
+
+        Assert.Equal(0, state.ScrollOffset);
+    }
+
+    [Fact]
+    public void MoveCursorByColumn_UsesNewColumnHeightAfterResize()
+    {
+        var (ctrl, state) = MakePanel(40);
+        state.CursorIndex = 2;
+
+        ctrl.MoveCursorByColumn(state, +1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
+        Assert.Equal(7, state.CursorIndex);
+
+        ctrl.MoveCursorByColumn(state, +1, rowsPerColumn: 4, columnCount: 2, visibleRows: 8);
+        Assert.Equal(11, state.CursorIndex);
+        Assert.Equal(4, state.ScrollOffset);
+    }
+
+    [Fact]
+    public void MoveCursorByColumn_EmptyPanelDoesNotMove()
+    {
+        var (ctrl, state) = MakePanel(0);
+
+        ctrl.MoveCursorByColumn(state, +1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
+        ctrl.MoveCursorByColumn(state, -1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
 
         Assert.Equal(0, state.CursorIndex);
-    }
-
-    [Fact]
-    public void MoveCursorByColumn_RightFromLastColumn_MovesToLastItem()
-    {
-        var (ctrl, state) = MakePanel(20);
-        state.CursorIndex = 7;
-
-        ctrl.MoveCursorByColumn(state, direction: +1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
-
-        Assert.Equal(19, state.CursorIndex);
-    }
-
-    [Fact]
-    public void MoveCursorByColumn_RightWithoutSameRowItem_MovesToLastItem()
-    {
-        var (ctrl, state) = MakePanel(8);
-        state.CursorIndex = 4;
-
-        ctrl.MoveCursorByColumn(state, direction: +1, rowsPerColumn: 5, columnCount: 2, visibleRows: 10);
-
-        Assert.Equal(7, state.CursorIndex);
+        Assert.Equal(0, state.ScrollOffset);
     }
 
     [Fact]

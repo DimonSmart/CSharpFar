@@ -349,19 +349,19 @@ public sealed class PanelController
             return;
         }
 
-        EnsureVisible(state, visibleRows);
+        NormalizeCursor(state, visibleRows);
 
-        int relative = state.CursorIndex - state.ScrollOffset;
-        int column = Math.Clamp(relative / rowsPerColumn, 0, columnCount - 1);
-        int lastIndex = state.Items.Count - 1;
+        int delta = Math.Sign(direction) * rowsPerColumn;
+        int targetIndex = Math.Clamp(state.CursorIndex + delta, 0, state.Items.Count - 1);
 
-        int targetIndex;
-        if (direction < 0)
-            targetIndex = column == 0 ? 0 : Math.Max(0, state.CursorIndex - rowsPerColumn);
-        else
-            targetIndex = column >= columnCount - 1
-                ? lastIndex
-                : Math.Min(lastIndex, state.CursorIndex + rowsPerColumn);
+        if (targetIndex < state.ScrollOffset || targetIndex >= state.ScrollOffset + visibleRows)
+        {
+            // Slide by a whole column rather than just enough to expose the target.
+            state.ScrollOffset = Math.Clamp(
+                state.ScrollOffset + delta,
+                0,
+                Math.Max(0, state.Items.Count - visibleRows));
+        }
 
         state.CursorIndex = targetIndex;
         EnsureVisible(state, visibleRows);
