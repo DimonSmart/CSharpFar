@@ -1,9 +1,9 @@
 cask "csharpfar-app" do
   arch arm: "arm64", intel: "x64"
 
-  version "1.0.133"
-  sha256 arm: "474e8f1c5ae0338915d65b5f7e83f2357aadece965b80c62709bbaa47e1ee361",
-         intel: "0e5a0b44cb864d164e39271bb7787de5758bda49dff683d5d6bdb9117886a654"
+  version "1.0.134"
+  sha256 arm: "6e6bd9d7b08e5a78b13ee353bdda36fdf1e11e8823ff52f0ff07e13b3a781346",
+         intel: "f6928767335d2b1f3c2ae3cab428a552160ab4de02d1d40c5451f5a792739c3a"
 
   url "https://github.com/DimonSmart/CSharpFar/releases/download/v#{version}/CSharpFar-v#{version}-osx-#{arch}-app.zip"
   name "CSharpFar"
