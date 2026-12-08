@@ -52,12 +52,26 @@ internal sealed class CommandLineCommandExecutor
         _hideCommandCompletion = hideCommandCompletion;
     }
 
-    public ShellProfile? ResolveShell(string command, string? shellId)
+    public ShellProfile? ResolveShell(string command, string? shellId, out string script)
     {
-        return _invocationParser.ResolveProfile(command, shellId);
+        return _invocationParser.ResolveProfile(command, shellId, out script);
     }
 
-    public void Execute(string command) => Execute(command, null);
+    public void Execute(string command)
+    {
+        CommandHistoryItem? recalled = _historyNavigator.TakeOriginal(command);
+        if (recalled is null)
+        {
+            Execute(command, null);
+            return;
+        }
+
+        string original = recalled.Command;
+        if (recalled.ShellId is { } shellId && original.StartsWith(shellId + ":", StringComparison.Ordinal))
+            Execute(original, new ShellInvocation(shellId, original[(shellId.Length + 1)..]));
+        else
+            Execute(original, null);
+    }
 
     public void Execute(string command, ShellInvocation? selectedInvocation)
     {
@@ -71,7 +85,7 @@ internal sealed class CommandLineCommandExecutor
         _historyNavigator.Reset();
         string historyCommand = selectedInvocation is null ? command :
             selectedInvocation.ShellId + ":" + selectedInvocation.Command;
-        AddCommandHistory(historyCommand, workDir);
+        AddCommandHistory(historyCommand, workDir, selectedInvocation?.ShellId);
 
         if (selectedInvocation is not null)
         {
@@ -114,11 +128,12 @@ internal sealed class CommandLineCommandExecutor
         });
     }
 
-    private void AddCommandHistory(string command, string workingDirectory)
+    private void AddCommandHistory(string command, string workingDirectory, string? shellId)
     {
         _history.AddCommand(new CommandHistoryItem
         {
             Command = command,
+            ShellId = shellId,
             WorkingDirectory = workingDirectory,
         });
     }

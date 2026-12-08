@@ -59,6 +59,9 @@ internal static class CommandTemplateRenderer
         {
             if (!values.TryGetValue(name, out string? value) || string.IsNullOrWhiteSpace(value))
                 throw new ArgumentException($"Input parameter '{name}' is required.");
+            if (dialect == InputShellDialect.Cmd && template.Original.IndexOfAny('\r', '\n') >= 0 &&
+                value.IndexOfAny(['&', '|', '<', '>', '(', ')']) >= 0)
+                throw new ArgumentException($"Input parameter '{name}' contains ambiguous batch metacharacters.");
             return Quote(value, GetQuoteContext(template.Original,
                 new CommandTemplateSegment(string.Empty, name, start, end), dialect), dialect, name);
         });
@@ -69,6 +72,7 @@ internal static class CommandTemplateRenderer
     private static QuoteContext GetQuoteContext(string command, CommandTemplateSegment segment, InputShellDialect dialect)
     {
         int start = segment.Start, end = segment.End;
+        RejectUnsupportedScriptContext(command, segment, dialect);
         QuoteContext context = ScanQuotes(command, start, dialect);
         bool doubleWrapped = start > 0 && end < command.Length &&
             command[start - 1] == '"' && command[end] == '"' &&
@@ -94,6 +98,26 @@ internal static class CommandTemplateRenderer
             $"Input parameter '{segment.Name}' at position {start + 1} must occupy a whole shell argument or a complete quoted value.");
     }
 
+    private static void RejectUnsupportedScriptContext(string command, CommandTemplateSegment segment, InputShellDialect dialect)
+    {
+        if (command.IndexOfAny('\r', '\n') < 0)
+            return;
+
+        // The argument scanner does not parse nested shell grammars or data literals.
+        // Refuse ambiguous interactive expansion rather than guessing how to escape it.
+        bool unsupported = dialect switch
+        {
+            InputShellDialect.Unix => command.Contains("<<", StringComparison.Ordinal) ||
+                command.Contains("$(", StringComparison.Ordinal) || command.Contains('`'),
+            InputShellDialect.PowerShell => command.Contains("@\"", StringComparison.Ordinal) ||
+                command.Contains("@'", StringComparison.Ordinal) || command.Contains("<#", StringComparison.Ordinal) ||
+                command.Contains("$(", StringComparison.Ordinal) || command.IndexOfAny(['‘', '’', '“', '”']) >= 0,
+            _ => false,
+        };
+        if (unsupported)
+            throw new FormatException($"Input parameter '{segment.Name}' uses a script context whose quoting cannot be safely determined.");
+    }
+
     private static QuoteContext ScanQuotes(string command, int end, InputShellDialect dialect)
     {
         QuoteContext state = QuoteContext.Bare;
@@ -113,6 +137,15 @@ internal static class CommandTemplateRenderer
             }
 
             char c = command[i];
+            if (dialect != InputShellDialect.Cmd && state == QuoteContext.Bare && c == '#' &&
+                (i == 0 || char.IsWhiteSpace(command[i - 1]) || command[i - 1] is ';' or '(' or '|' or '&'))
+            {
+                int newline = command.IndexOfAny(['\r', '\n'], i);
+                if (newline < 0 || newline >= end)
+                    throw new FormatException("Interactive parameters inside shell comments are not supported.");
+                i = newline;
+                continue;
+            }
             if (dialect == InputShellDialect.Cmd)
             {
                 if (c == '^' && i + 1 < end) { i++; continue; }
@@ -156,6 +189,8 @@ internal static class CommandTemplateRenderer
 
         if (dialect == InputShellDialect.PowerShell)
         {
+            if (value.IndexOfAny(['‘', '’', '“', '”']) >= 0)
+                throw new ArgumentException($"Input parameter '{name}' contains ambiguous PowerShell quotation marks.");
             if (context == QuoteContext.Double)
                 return value.Replace("`", "``").Replace("\"", "`\"").Replace("$", "`$");
             string escaped = value.Replace("'", "''");

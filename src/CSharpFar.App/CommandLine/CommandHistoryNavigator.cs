@@ -7,6 +7,8 @@ internal sealed class CommandHistoryNavigator
 {
     private readonly IHistoryStore _history;
     private int? _navigationIndex;
+    private CommandHistoryItem? _recalled;
+    private string? _recalledDisplay;
     private IReadOnlyList<CommandHistoryItem>? _snapshot;
 
     public CommandHistoryNavigator(IHistoryStore history)
@@ -34,8 +36,23 @@ internal sealed class CommandHistoryNavigator
                 history.Count - 1);
         }
 
-        commandLine.SetText(history[_navigationIndex.Value].Command);
+        Recall(commandLine, history[_navigationIndex.Value]);
         return true;
+    }
+
+    public void Recall(CommandLineState commandLine, CommandHistoryItem item)
+    {
+        commandLine.SetText(item.Command);
+        _recalled = item;
+        _recalledDisplay = commandLine.Text;
+    }
+
+    public CommandHistoryItem? TakeOriginal(string displayedCommand)
+    {
+        var result = string.Equals(displayedCommand, _recalledDisplay, StringComparison.Ordinal) ? _recalled : null;
+        _recalled = null;
+        _recalledDisplay = null;
+        return result;
     }
 
     public void Reset()

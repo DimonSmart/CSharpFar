@@ -112,16 +112,10 @@ internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver,
         try
         {
             string command = UserMenuItemRules.EffectiveCommand(chosen.Item);
-            profile = commandExecutor.ResolveShell(command, chosen.Item.Shell);
+            profile = commandExecutor.ResolveShell(command, chosen.Item.Shell, out string script);
             if (profile is not null && !profile.Supports(platform))
                 throw new ArgumentException($"Shell '{profile.DisplayName}' is not supported on this platform.");
-            if (profile is not null && chosen.Item.Shell is null)
-            {
-                var parser = new ShellInvocationParser(ShellComposition.CreateRegistry());
-                if (parser.TryParse(command.TrimStart(' '), out var invocation))
-                    command = invocation.Command;
-            }
-            CommandTemplate template = CommandTemplateParser.Parse(command);
+            CommandTemplate template = CommandTemplateParser.Parse(script);
             CommandTemplateRenderer.ValidatePlacement(template, platform, profile);
             var dialect = CommandTemplateRenderer.Dialect(profile, platform);
 
