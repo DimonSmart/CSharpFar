@@ -1,4 +1,5 @@
 using CSharpFar.Core.Models;
+using CSharpFar.Shell;
 
 namespace CSharpFar.App.UserMenu;
 
@@ -7,25 +8,33 @@ internal enum InputShellDialect { Unix, Cmd, PowerShell }
 /// <summary>Quotes interactive values in their original shell context. Raw panel placeholders retain legacy expansion.</summary>
 internal static class CommandTemplateRenderer
 {
-    public static InputShellDialect Dialect(string command, PlatformKind platform)
-    {
-        string prefix = command.TrimStart();
-        int colon = prefix.IndexOf(':');
-        if (colon > 0 && (prefix[..colon].Equals("ps", StringComparison.OrdinalIgnoreCase) ||
-                          prefix[..colon].Equals("pwsh", StringComparison.OrdinalIgnoreCase) ||
-                          prefix[..colon].Equals("powershell", StringComparison.OrdinalIgnoreCase)))
-            return InputShellDialect.PowerShell;
-        return platform == PlatformKind.Windows ? InputShellDialect.Cmd : InputShellDialect.Unix;
-    }
+    private static readonly ShellInvocationParser ShellParser = new(ShellComposition.CreateRegistry());
 
-    public static void ValidatePlacement(CommandTemplate template, PlatformKind? platform)
+    public static InputShellDialect Dialect(string command, PlatformKind platform) =>
+        Dialect(ShellParser.ResolveProfile(command, null), platform);
+
+    public static InputShellDialect Dialect(ShellProfile? profile, PlatformKind platform) =>
+        profile?.Dialect switch
+        {
+            ShellDialect.PowerShell => InputShellDialect.PowerShell,
+            ShellDialect.Cmd => InputShellDialect.Cmd,
+            ShellDialect.Unix => InputShellDialect.Unix,
+            _ => platform == PlatformKind.Windows ? InputShellDialect.Cmd : InputShellDialect.Unix,
+        };
+
+    public static void ValidatePlacement(CommandTemplate template, PlatformKind? platform) =>
+        ValidatePlacement(template, platform, ShellParser.ResolveProfile(template.Original, null));
+
+    public static void ValidatePlacement(CommandTemplate template, PlatformKind? platform, ShellProfile? profile)
     {
-        if (platform is { } only)
-            ValidateFor(template, Dialect(template.Original, only));
+        if (profile is not null)
+            ValidateFor(template, Dialect(profile, platform ?? PlatformKind.Windows));
+        else if (platform is { } only)
+            ValidateFor(template, Dialect((ShellProfile?)null, only));
         else
         {
-            ValidateFor(template, Dialect(template.Original, PlatformKind.Windows));
-            ValidateFor(template, Dialect(template.Original, PlatformKind.Linux));
+            ValidateFor(template, InputShellDialect.Cmd);
+            ValidateFor(template, InputShellDialect.Unix);
         }
     }
 

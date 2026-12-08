@@ -13,6 +13,7 @@ using CSharpFar.App.FunctionKeys;
 using CSharpFar.App.UserMenu;
 using CSharpFar.Core.Models;
 using CSharpFar.Ui;
+using CSharpFar.Shell;
 
 namespace CSharpFar.App.Commands;
 
@@ -107,10 +108,22 @@ internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver,
         }
 
         string expanded;
+        ShellProfile? profile;
         try
         {
-            CommandTemplate template = CommandTemplateParser.Parse(UserMenuItemRules.EffectiveCommand(chosen.Item));
-            CommandTemplateRenderer.ValidatePlacement(template, platform);
+            string command = UserMenuItemRules.EffectiveCommand(chosen.Item);
+            profile = commandExecutor.ResolveShell(command, chosen.Item.Shell);
+            if (profile is not null && !profile.Supports(platform))
+                throw new ArgumentException($"Shell '{profile.DisplayName}' is not supported on this platform.");
+            if (profile is not null && chosen.Item.Shell is null)
+            {
+                var parser = new ShellInvocationParser(ShellComposition.CreateRegistry());
+                if (parser.TryParse(command.TrimStart(' '), out var invocation))
+                    command = invocation.Command;
+            }
+            CommandTemplate template = CommandTemplateParser.Parse(command);
+            CommandTemplateRenderer.ValidatePlacement(template, platform, profile);
+            var dialect = CommandTemplateRenderer.Dialect(profile, platform);
 
             IReadOnlyDictionary<string, string> values = new Dictionary<string, string>();
             if (template.Parameters.Count > 0)
@@ -122,7 +135,7 @@ internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver,
                         {
                             _ = CommandTemplateRenderer.Expand(
                                 template, candidate, literal => operands.Expand(literal, chosen.MenuDirectory),
-                                CommandTemplateRenderer.Dialect(template.Original, platform));
+                                dialect);
                             return null;
                         }
                         catch (ArgumentException ex)
@@ -138,7 +151,7 @@ internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver,
             expanded = CommandTemplateRenderer.Expand(
                 template, values,
                 literal => operands.Expand(literal, chosen.MenuDirectory),
-                CommandTemplateRenderer.Dialect(template.Original, platform));
+                dialect);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException)
         {
@@ -146,7 +159,7 @@ internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver,
             return ApplicationCommandResult.Rendered();
         }
 
-        commandExecutor.Execute(expanded);
+        commandExecutor.Execute(expanded, profile is null ? null : new ShellInvocation(profile.Id, expanded));
         return ApplicationCommandResult.Rendered();
     }
 

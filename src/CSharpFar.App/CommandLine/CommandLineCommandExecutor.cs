@@ -52,19 +52,40 @@ internal sealed class CommandLineCommandExecutor
         _hideCommandCompletion = hideCommandCompletion;
     }
 
-    public void Execute(string command)
+    public ShellProfile? ResolveShell(string command, string? shellId)
     {
-        command = command.TrimStart(' ');
+        return _invocationParser.ResolveProfile(command, shellId);
+    }
+
+    public void Execute(string command) => Execute(command, null);
+
+    public void Execute(string command, ShellInvocation? selectedInvocation)
+    {
+        bool multiline = command.IndexOfAny('\r', '\n') >= 0;
+        if (selectedInvocation is null && !multiline)
+            command = command.TrimStart(' ');
         string workDir = _activeState().CurrentDirectory;
         _closePanelQuickSearch();
         _commandLine.Clear();
         _hideCommandCompletion(false);
         _historyNavigator.Reset();
-        AddCommandHistory(command, workDir);
+        string historyCommand = selectedInvocation is null ? command :
+            selectedInvocation.ShellId + ":" + selectedInvocation.Command;
+        AddCommandHistory(historyCommand, workDir);
 
-        if (_invocationParser.TryParse(command, out ShellInvocation invocation))
+        if (selectedInvocation is not null)
         {
-            _externalCommandRunner.Execute(workDir, command, () => _shell.Execute(invocation, workDir));
+            ExecuteExternal(workDir, historyCommand, () => _shell.Execute(selectedInvocation, workDir));
+            return;
+        }
+        if (_invocationParser.TryParse(command.TrimStart(' '), out ShellInvocation invocation))
+        {
+            ExecuteExternal(workDir, command, () => _shell.Execute(invocation, workDir));
+            return;
+        }
+        if (multiline)
+        {
+            ExecuteExternal(workDir, command, () => _shell.Execute(command, workDir));
             return;
         }
 
@@ -77,7 +98,20 @@ internal sealed class CommandLineCommandExecutor
         if (_environmentVariableCommandExecutor.TryExecute(command))
             return;
 
-        _externalCommandRunner.Execute(workDir, command, () => _shell.Execute(command, workDir));
+        ExecuteExternal(workDir, command, () => _shell.Execute(command, workDir));
+    }
+
+    private void ExecuteExternal(string workDir, string display, Action execute)
+    {
+        _externalCommandRunner.Execute(workDir, display, () =>
+        {
+            try { execute(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception or ArgumentException)
+            {
+                global::System.Console.Error.WriteLine(ex.Message);
+            }
+        });
     }
 
     private void AddCommandHistory(string command, string workingDirectory)

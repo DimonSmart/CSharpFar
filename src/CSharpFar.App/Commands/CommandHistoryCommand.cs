@@ -26,7 +26,7 @@ internal sealed class CommandHistoryCommand(DialogService dialogs, IHistoryStore
             {
                 Title = "Command History",
                 Items = history.GetCommandHistory().Reverse().ToArray(),
-                ItemText = static item => item.Command,
+                ItemText = static item => CommandLineDisplayText.Format(item.Command),
                 Presentation = SelectionDialogPresentation.Standard,
             });
             string? command = result.IsConfirmed ? result.SelectedItem?.Command : null;

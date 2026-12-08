@@ -15,6 +15,13 @@ internal static class UserMenuItemRules
     public static string DisplayText(UserMenuItem item)
     {
         string command = EffectiveCommand(item);
+        if (command.IndexOfAny('\r', '\n') >= 0)
+        {
+            int lines = command.Replace("\r\n", "\n").Replace('\r', '\n').Count(c => c == '\n') + 1;
+            return $"{item.Title}  →  [{item.Shell ?? "Automatic"}, {lines} lines]";
+        }
+        if (item.Shell is not null)
+            return $"{item.Title}  →  [{item.Shell}] {command}";
         return string.Equals(item.Title, command, StringComparison.Ordinal)
             ? item.Title
             : item.Title + "  →  " + command;
@@ -37,6 +44,7 @@ internal static class UserMenuItemRules
             Title = item.Title,
             Command = item.Command,
             Platform = item.Platform,
+            Shell = item.Shell,
         };
     }
 
@@ -54,6 +62,7 @@ internal static class UserMenuItemRules
             Title = item.Title,
             Command = NormalizeCommand(item.Title, item.Command),
             Platform = item.Platform,
+            Shell = item.Shell,
         }).ToArray();
     }
     public static string? FindValidationError(IReadOnlyList<UserMenuItem> items)

@@ -9,7 +9,7 @@ public sealed class ShellService : IShellService
     private readonly ShellRegistry _registry;
 
     public ShellService()
-        : this(new WindowsShellCommandLineBuilder("cmd.exe"), new ShellRegistry())
+        : this(new WindowsShellCommandLineBuilder("cmd.exe"), ShellComposition.CreateRegistry())
     {
     }
 
@@ -38,15 +38,31 @@ public sealed class ShellService : IShellService
     {
         if (!_registry.TryGetById(invocation.ShellId, out ShellProfile profile))
             throw new InvalidOperationException($"Shell '{invocation.ShellId}' is not registered.");
-        try { Execute(profile.CommandLineBuilder, invocation.Command, workingDirectory); }
-        catch (FileNotFoundException ex) { Console.Error.WriteLine(ex.Message); }
+        var platform = OperatingSystem.IsWindows() ? CSharpFar.Core.Models.PlatformKind.Windows :
+            OperatingSystem.IsMacOS() ? CSharpFar.Core.Models.PlatformKind.MacOs : CSharpFar.Core.Models.PlatformKind.Linux;
+        if (!profile.Supports(platform))
+            throw new InvalidOperationException($"Shell '{profile.DisplayName}' is not supported on this platform.");
+        Execute(profile.CommandLineBuilder, invocation.Command, workingDirectory);
     }
 
     private static void Execute(IShellCommandLineBuilder builder, string command, string workingDirectory)
     {
-        using var process = Process.Start(builder.CreateStartInfo(command, workingDirectory))
+        if (builder is WindowsShellCommandLineBuilder windows && command.IndexOfAny('\r', '\n') >= 0)
+        {
+            using var batch = TemporaryCmdScript.Create(command);
+            Run(windows.CreateBatchStartInfo(batch.Path, workingDirectory));
+            return;
+        }
+        Run(builder.CreateStartInfo(command, workingDirectory));
+    }
+
+    private static void Run(ProcessStartInfo startInfo)
+    {
+        using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Failed to start shell process.");
         process.WaitForExit();
+        if (process.ExitCode != 0)
+            Console.Error.WriteLine($"Shell exited with code {process.ExitCode}.");
     }
 
     private static IShellCommandLineBuilder CreateCompatibilityBuilder(
