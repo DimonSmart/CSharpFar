@@ -41,6 +41,8 @@ internal sealed partial class FileEditor
     private string? _activeSourcePath;
     private Task<EditorFileService.SaveResult>? _pendingProviderSave;
     private bool _closeAfterProviderSave;
+    private bool _memoryDocument;
+    private string? _acceptedMemoryText;
 
     internal FileEditor(
         InteractiveSurfaceHost surfaces,
@@ -68,6 +70,33 @@ internal sealed partial class FileEditor
         _sourceRegistry = sourceRegistry;
         _fields = fields ?? throw new ArgumentNullException(nameof(fields));
         _performanceOptions = performanceOptions;
+    }
+
+    internal string? EditText(string text, string? shellId)
+    {
+        string name = shellId?.ToLowerInvariant() switch
+        {
+            "powershell" => "Command.ps1",
+            "cmd" => "Command.cmd",
+            "bash" or "zsh" or "sh" => "Command.sh",
+            _ => "Command.txt",
+        };
+        var session = EditorFormTextModel.CreateSession(name, text, _settings);
+        session.SetSyntaxLanguage("auto");
+        _memoryDocument = true;
+        _acceptedMemoryText = null;
+        try
+        {
+            session.RaiseOpened();
+            RunLoop(session);
+            return _acceptedMemoryText;
+        }
+        finally
+        {
+            session.RaiseClosed();
+            _memoryDocument = false;
+            _acceptedMemoryText = null;
+        }
     }
 
     public void Show(string filePath) => Show(filePath, newFileFormat: null);
@@ -325,6 +354,11 @@ internal sealed partial class FileEditor
                         return ModalDialogLoopResult<bool>.ContinueNoChange;
 
                     session.RaiseInput(key);
+                    if (_memoryDocument && key.Key == ConsoleKey.Enter && key.Modifiers == ConsoleModifiers.Control)
+                    {
+                        SaveFile(session);
+                        return ModalDialogLoopResult<bool>.Complete(true);
+                    }
                     bool acceptsText =
                         (key.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt)) == 0;
                     if (acceptsText && input.Text is { Length: > 0 } associatedText)
@@ -704,6 +738,13 @@ internal sealed partial class FileEditor
 
     private bool SaveFile(EditorSession session)
     {
+        if (_memoryDocument)
+        {
+            _acceptedMemoryText = session.Document.Buffer.GetText(session.Document.Format);
+            session.Document.MarkClean();
+            session.RaiseSaved();
+            return true;
+        }
         try
         {
             if (_activeSource is not null && _activeSourcePath is not null)

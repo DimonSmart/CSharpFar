@@ -12,11 +12,13 @@ internal sealed class UserMenuEditorDialog
 {
     private readonly DialogService _dialogs;
     private readonly FormFieldFactory _fields;
+    private readonly Func<string, string?, string?>? _editText;
 
-    public UserMenuEditorDialog(DialogService dialogs, FormFieldFactory fields)
+    public UserMenuEditorDialog(DialogService dialogs, FormFieldFactory fields, Func<string, string?, string?>? editText = null)
     {
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+        _editText = editText;
     }
 
     public UserMenuEditorDialogResult Show(IReadOnlyList<UserMenuItem> currentItems, string title = "User menu")
@@ -68,7 +70,7 @@ internal sealed class UserMenuEditorDialog
 
     private DialogOutcome<UserMenuEditorDialogResult> Add(List<UserMenuItem> items)
     {
-        UserMenuItem? item = new UserMenuItemEditDialog(_dialogs, _fields).Show(null);
+        UserMenuItem? item = new UserMenuItemEditDialog(_dialogs, _fields, _editText).Show(null);
         if (item is null)
             return DialogOutcome<UserMenuEditorDialogResult>.ContinueOpen();
 
@@ -85,7 +87,7 @@ internal sealed class UserMenuEditorDialog
             return DialogOutcome<UserMenuEditorDialogResult>.ContinueOpen();
 
         UserMenuItem current = items[selectedIndex];
-        UserMenuItem? edited = new UserMenuItemEditDialog(_dialogs, _fields).Show(current);
+        UserMenuItem? edited = new UserMenuItemEditDialog(_dialogs, _fields, _editText).Show(current);
         if (edited is null || SameItem(current, edited))
             return DialogOutcome<UserMenuEditorDialogResult>.ContinueOpen();
 

@@ -64,7 +64,8 @@ public sealed partial class ScrollableFormDialog
         foreach (FormRowTargetFrame targetFrame in frame.Targets.OfType<FormRowTargetFrame>().Where(target => !target.IsFooter && IsVisibleInBody(target.Bounds, context.BodyBounds)))
         {
             bool focused = targetFrame.Target == effectiveFocusedTarget;
-            targetFrame.Row.Render(new FormRowRenderContext(context.Canvas, targetFrame.Bounds, focused, targetFrame.Layout, context.RenderHoverMarquee));
+            targetFrame.Row.Render(new FormRowRenderContext(context.Canvas, targetFrame.Bounds, focused, targetFrame.Layout, context.RenderHoverMarquee,
+                Intersect(targetFrame.Bounds, context.BodyBounds)));
         }
 
         if (BodyRowCount > viewportRows)
@@ -248,7 +249,7 @@ public sealed partial class ScrollableFormDialog
             : null;
         UiCursorPlacement? cursor = null;
         if (AllowsCursor(row) && row is IFormCursorProvider cursorProvider &&
-            cursorProvider.TryGetCursor(new FormRowRenderContext(screen, bounds, focused: true, layout), out FormCursorPlacement placement) &&
+            cursorProvider.TryGetCursor(new FormRowRenderContext(screen, bounds, focused: true, layout, visibleBounds: Intersect(bounds, activeBounds) ?? new Rect(bounds.X, bounds.Y, 0, 0)), out FormCursorPlacement placement) &&
             placement.X >= bounds.X &&
             placement.X < bounds.Right &&
             placement.Y >= bounds.Y &&
