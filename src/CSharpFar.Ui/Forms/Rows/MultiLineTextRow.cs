@@ -23,6 +23,7 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
     private readonly int _height;
     private readonly bool _fullScreenEditor;
     private int _visibleRows;
+    private Rect _visibleBounds;
 
     internal MultiLineTextRow(IMultiLineTextModel model, int height, bool fullScreenEditor)
     {
@@ -52,6 +53,7 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return;
         _visibleRows = bounds.Height;
+        _visibleBounds = bounds;
         var (top, left, _) = View(bounds);
         CellStyle normal = context.Focused ? DialogStyles.FocusedInput : DialogStyles.Input;
         CellStyle selected = context.Focused ? DialogStyles.Input : DialogStyles.FocusedInput;
@@ -101,11 +103,11 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
 
     internal override FormInputResult HandleMouse(MouseConsoleInputEvent mouse, FormRowMouseContext context)
     {
-        if (mouse.Kind != MouseEventKind.Down || mouse.Button != MouseButton.Left || !context.Bounds.Contains(mouse.X, mouse.Y))
+        if (mouse.Kind != MouseEventKind.Down || mouse.Button != MouseButton.Left || !_visibleBounds.Contains(mouse.X, mouse.Y))
             return FormInputResult.NotHandled;
-        var (top, left, _) = View(context.Bounds);
-        int line = Math.Clamp(top + mouse.Y - context.Bounds.Y, 0, _model.LineCount - 1);
-        int column = ConsoleTextMetrics.Utf16IndexFromCellOffset(_model.GetLine(line), left + mouse.X - context.Bounds.X);
+        var (top, left, _) = View(_visibleBounds);
+        int line = Math.Clamp(top + mouse.Y - _visibleBounds.Y, 0, _model.LineCount - 1);
+        int column = ConsoleTextMetrics.Utf16IndexFromCellOffset(_model.GetLine(line), left + mouse.X - _visibleBounds.X);
         _model.MoveTo(line, column);
         return FormInputResult.Handled;
     }
