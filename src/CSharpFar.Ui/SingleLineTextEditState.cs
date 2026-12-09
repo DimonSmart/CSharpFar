@@ -7,6 +7,7 @@ public sealed class SingleLineTextEditState
 
     public string Text => new(_buffer.ToArray());
     public int CursorPosition { get; private set; }
+    public int HorizontalOffset { get; set; }
     public bool HasText => _buffer.Count > 0;
     public int? SelectionStart { get; private set; }
     public int SelectionLength { get; private set; }
@@ -86,12 +87,13 @@ public sealed class SingleLineTextEditState
     public void MoveToPreviousWordWithSelection() => MoveCursorWithSelection(PreviousWordPosition(CursorPosition));
     public void MoveToNextWordWithSelection() => MoveCursorWithSelection(NextWordPosition(CursorPosition));
 
-    public void Clear() { _buffer.Clear(); CursorPosition = 0; ClearSelection(); }
+    public void Clear() { _buffer.Clear(); CursorPosition = 0; HorizontalOffset = 0; ClearSelection(); }
 
     public void SetText(string text)
     {
         _buffer.Clear();
         _buffer.AddRange(NormalizeLineEndings(text));
+        HorizontalOffset = 0;
         CursorPosition = _buffer.Count;
         ClearSelection();
     }

@@ -60,7 +60,7 @@ is non-normative engineering history.
 | IDD-0059 | spec | Panel cursor normalization |  |  |
 | IDD-0060 | spec | File rename operation |  |  |
 | IDD-0061 | spec | Native plugin system | Built-in, bundled and manually installed external extensions, SDK and loading lifecycle |  |
-| IDD-0062 | spec | Console UI component library | Reusable component semantics only; frame/routing/mouse capture in IDD-0067 and scrollbar mechanics in IDD-0020/0021 |  |
+| IDD-0062 | spec | Console UI component library | Reusable component semantics and shared horizontal caret-follow scrolling; frame/routing/mouse capture in IDD-0067 and scrollbar mechanics in IDD-0020/0021 |  |
 | IDD-0063 | spec | File attributes dialog |  |  |
 | IDD-0064 | spec | Unix terminal input |  |  |
 | IDD-0065 | spec | Debian/Ubuntu APT distribution and installation |  |  |

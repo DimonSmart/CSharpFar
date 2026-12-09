@@ -101,13 +101,19 @@ internal sealed record ApplicationCommandLineFrame(
     int TextLength,
     UiCursorPlacement? Cursor)
 {
+    public string? DisplayText { get; init; }
+
     public int TextPositionFromX(int x)
     {
         if (Bounds.Width <= 0)
             return 0;
 
         int clampedX = Math.Clamp(x, Bounds.X, Bounds.Right - 1);
-        return Math.Clamp(clampedX + DisplayOffset - PromptLength, 0, TextLength);
+        int cell = clampedX - Bounds.X + DisplayOffset;
+        int index = DisplayText is { } text
+            ? ConsoleTextMetrics.Utf16IndexFromCellOffset(text, cell)
+            : cell;
+        return Math.Clamp(index - PromptLength, 0, TextLength);
     }
 }
 
@@ -473,6 +479,7 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
 
     protected override void OnFrameCommitted(ApplicationUiFrame frame)
     {
+        _context.CommandLine.HorizontalOffset = frame.CommandLine.DisplayOffset;
         _leftPanelScrollbar.ApplyCommittedFrame(frame.LeftPanel?.ScrollBar?.VerticalScrollbarFrame);
         _rightPanelScrollbar.ApplyCommittedFrame(frame.RightPanel?.ScrollBar?.VerticalScrollbarFrame);
     }

@@ -38,13 +38,15 @@ public sealed class FormRenderContext
 internal sealed class FormRowRenderContext
 {
     private readonly Func<HoverMarqueeRegistration, string>? _renderHoverMarquee;
+    private readonly Action<Action>? _publishOnStable;
     public FormRowRenderContext(
         IUiCanvas screen,
         Rect bounds,
         bool focused,
         FormRowLayout? layout = null,
         Func<HoverMarqueeRegistration, string>? renderHoverMarquee = null,
-        Rect? visibleBounds = null)
+        Rect? visibleBounds = null,
+        Action<Action>? publishOnStable = null)
     {
         Canvas = screen;
         Bounds = bounds;
@@ -52,6 +54,7 @@ internal sealed class FormRowRenderContext
         Focused = focused;
         Layout = layout ?? new FormRowLayout(bounds, null, bounds);
         _renderHoverMarquee = renderHoverMarquee;
+        _publishOnStable = publishOnStable;
     }
 
     public IUiCanvas Canvas { get; }
@@ -59,6 +62,14 @@ internal sealed class FormRowRenderContext
     public Rect VisibleBounds { get; }
     public bool Focused { get; }
     public FormRowLayout Layout { get; }
+
+    public void PublishOnStable(Action commit)
+    {
+        if (_publishOnStable is null)
+            commit();
+        else
+            _publishOnStable(commit);
+    }
 
     public string RenderHoverMarquee(HoverMarqueeRegistration registration) =>
         _renderHoverMarquee?.Invoke(registration) ??
