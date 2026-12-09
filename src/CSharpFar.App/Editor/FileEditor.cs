@@ -1547,9 +1547,29 @@ internal sealed partial class FileEditor
         int visualColumn = VisualColumn(line, session.Cursor.Column);
         int leftColumn = contentWidth <= 0 ? visualColumn :
             HorizontalTextViewport.CalculateOffset(visualColumn, session.Viewport.LeftColumn,
-                VisualColumn(line, line.Length), contentWidth);
+                MeasureHorizontalExtent(line, session.Cursor.Column, visualColumn, contentWidth), contentWidth);
 
         return new EditorViewport { TopLine = topLine, LeftColumn = leftColumn };
+    }
+
+    // Only the text within a viewport of the caret can affect the end clamp.
+    // Avoid measuring the entire tail of very long document lines on every key.
+    private int MeasureHorizontalExtent(string line, int logicalColumn, int visualColumn, int viewportWidth)
+    {
+        if (logicalColumn >= line.Length)
+            return visualColumn;
+
+        int tabSize = EditorSettingsResolver.ResolveTabSize(_settings);
+        int visual = visualColumn;
+        for (int index = EditorUnicode.NormalizeScalarBoundary(line, logicalColumn);
+             index < line.Length && visual - visualColumn < viewportWidth;
+             index = EditorUnicode.NextScalarColumn(line, index))
+        {
+            visual += line[index] == '\t'
+                ? tabSize - visual % tabSize
+                : EditorUnicode.DisplayCellWidthAt(line, index);
+        }
+        return visual;
     }
 
     private int VisualColumn(string line, int logicalColumn)

@@ -213,6 +213,92 @@ public sealed partial class ScrollableFormDialogTests
         Assert.Equal(21, text.CursorPosition);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void TextRows_LeftFromEnd_MovesCaretBeforeScrollingAndMouseUsesVisibleText(bool labeled, bool withHistory)
+    {
+        var text = new CommandLineState();
+        text.SetText("abcdefghijklmnopqrstuvwxyz");
+        var history = withHistory ? TextFieldHistoryTestProvider.CreateState() : null;
+        var form = new ScrollableFormDialog([CreateTextRow(labeled, text, history, width: 10)]);
+        var driver = new FakeConsoleDriver(20, 5);
+        var (host, layer) = CreateRoutedFormHostWithLayer(form, driver, visibleRows: 1);
+        host.Composition.Render();
+        var target = Assert.IsType<FormRowTargetFrame>(Assert.Single(
+            layer.CommittedFrame.Targets, target => target.Kind == FormTargetKind.Row));
+        int x = target.Layout.ControlBounds.X;
+        int y = target.Bounds.Y;
+        var textBounds = new Rect(x, y, withHistory ? 9 : 10, 1);
+        string atEnd = driver.GetRegionText(textBounds);
+        int endX = driver.CursorX;
+
+        HandleKey(form, Key(ConsoleKey.LeftArrow));
+        Assert.Equal(atEnd, driver.GetRegionText(textBounds));
+        Assert.Equal(endX - 1, driver.CursorX);
+
+        for (int i = 0; i < 8; i++)
+            HandleKey(form, Key(ConsoleKey.LeftArrow));
+        Assert.NotEqual(atEnd, driver.GetRegionText(textBounds));
+        Assert.Equal(x + (withHistory ? 1 : 2), driver.CursorX);
+
+        char clicked = driver.GetCell(x + 2, y).Character;
+        HandleMouse(form, Mouse(x + 2, y));
+        Assert.Equal(text.Text.IndexOf(clicked), text.CursorPosition);
+        HandleKey(form, Key(ConsoleKey.Home));
+        Assert.Equal('a', driver.GetCell(x, y).Character);
+        Assert.Equal(x, driver.CursorX);
+    }
+
+    [Fact]
+    public void MultilineText_LeftFromEnd_KeepsBothLinesStationaryUntilMargin()
+    {
+        var model = new HorizontalTestTextModel();
+        var form = new ScrollableFormDialog([FormControls.MultiLineText(model, height: 2)]);
+        var driver = new FakeConsoleDriver(20, 5);
+        var (host, _) = CreateRoutedFormHostWithLayer(form, driver, visibleRows: 2);
+        host.Composition.Render();
+        var bounds = new Rect(0, 0, 20, 2);
+        string atEnd = driver.GetRegionText(bounds);
+        Assert.Equal(19, driver.CursorX);
+
+        HandleKey(form, Key(ConsoleKey.LeftArrow));
+        Assert.Equal(atEnd, driver.GetRegionText(bounds));
+        Assert.Equal(18, driver.CursorX);
+
+        for (int i = 0; i < 15; i++)
+            HandleKey(form, Key(ConsoleKey.LeftArrow));
+        Assert.NotEqual(atEnd, driver.GetRegionText(bounds));
+        Assert.Equal(4, driver.CursorX);
+
+        HandleMouse(form, Mouse(5, 0));
+        Assert.Equal(0, model.CursorLine);
+        Assert.Equal(25, model.CursorColumn);
+    }
+
+    private sealed class HorizontalTestTextModel : IMultiLineTextModel
+    {
+        private readonly string[] _lines =
+        [
+            "0123456789012345678901234567890123456789",
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN",
+        ];
+
+        public int LineCount => _lines.Length;
+        public int CursorLine { get; private set; } = 1;
+        public int CursorColumn { get; private set; } = 40;
+        public string GetLine(int line) => _lines[line];
+        public bool IsSelected(int line, int column) => false;
+        public void MoveTo(int line, int column) => (CursorLine, CursorColumn) = (line, column);
+        public bool HandleKey(ConsoleKeyInfo key, int visibleRows)
+        {
+            if (key.Key != ConsoleKey.LeftArrow)
+                return false;
+            CursorColumn = Math.Max(0, CursorColumn - 1);
+            return true;
+        }
+    }
+
     [Fact]
     public void LabeledTextInputRow_MaskedInputHidesRenderedValueButPreservesBuffer()
     {

@@ -7,6 +7,7 @@ public sealed class SingleLineTextEditState
 
     public string Text => new(_buffer.ToArray());
     public int CursorPosition { get; private set; }
+    /// <summary>Transient horizontal viewport offset in terminal cells.</summary>
     public int HorizontalOffset { get; set; }
     public bool HasText => _buffer.Count > 0;
     public int? SelectionStart { get; private set; }

@@ -70,6 +70,19 @@ public sealed class CommandLineRendererTests
     }
 
     [Fact]
+    public void Layout_WidePromptAndCommand_MapMouseCellsToTextPositions()
+    {
+        var state = new CommandLineState();
+        state.SetText("abc界de");
+        var frame = CommandLineLayoutCalculator.Calculate(0, 20, "界", state);
+
+        Assert.Equal(0, frame.TextPositionFromX(3));
+        Assert.Equal(1, frame.TextPositionFromX(4));
+        Assert.Equal(3, frame.TextPositionFromX(7));
+        Assert.Equal(4, frame.TextPositionFromX(8));
+    }
+
+    [Fact]
     public void Render_SelectionUsesInvertedCommandLineStyle()
     {
         var driver = new FakeConsoleDriver(width: 40, height: 3);
