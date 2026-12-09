@@ -36,6 +36,9 @@ internal static class DemoModeServices
     {
         public void Execute(string command, string workingDirectory) =>
             throw new InvalidOperationException("External commands are disabled in demo mode.");
+
+        public void Execute(ShellInvocation invocation, string workingDirectory) =>
+            Execute(invocation.Command, workingDirectory);
     }
 
     public sealed class DisabledLocalFileSystemService : IFileSystemService

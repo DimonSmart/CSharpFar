@@ -43,10 +43,12 @@ internal sealed class FormRowRenderContext
         Rect bounds,
         bool focused,
         FormRowLayout? layout = null,
-        Func<HoverMarqueeRegistration, string>? renderHoverMarquee = null)
+        Func<HoverMarqueeRegistration, string>? renderHoverMarquee = null,
+        Rect? visibleBounds = null)
     {
         Canvas = screen;
         Bounds = bounds;
+        VisibleBounds = visibleBounds ?? bounds;
         Focused = focused;
         Layout = layout ?? new FormRowLayout(bounds, null, bounds);
         _renderHoverMarquee = renderHoverMarquee;
@@ -54,6 +56,7 @@ internal sealed class FormRowRenderContext
 
     public IUiCanvas Canvas { get; }
     public Rect Bounds { get; }
+    public Rect VisibleBounds { get; }
     public bool Focused { get; }
     public FormRowLayout Layout { get; }
 

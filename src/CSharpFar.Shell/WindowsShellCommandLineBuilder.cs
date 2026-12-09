@@ -19,4 +19,11 @@ public sealed class WindowsShellCommandLineBuilder : IShellCommandLineBuilder
         return startInfo;
     }
 
+    internal ProcessStartInfo CreateBatchStartInfo(string scriptPath, string workingDirectory)
+    {
+        var startInfo = ShellProcessStartInfoFactory.Create(_shellExecutable, workingDirectory);
+        startInfo.Environment["CSHARPFAR_BATCH_PATH"] = scriptPath;
+        startInfo.Arguments = "/d /s /v:off /c \"\"%CSHARPFAR_BATCH_PATH%\"\"";
+        return startInfo;
+    }
 }

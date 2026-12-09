@@ -17,7 +17,7 @@ using CSharpFar.Core.Models;
 
 namespace CSharpFar.App.Commands;
 
-internal sealed class OpenUserMenuEditorCommand(PanelCommandTargetResolver targetResolver, FilePanelSourceRegistry sourceRegistry, UserMenuStore userMenu, DialogService dialogs, FormFieldFactory fields, bool local = false) : IApplicationCommand
+internal sealed class OpenUserMenuEditorCommand(PanelCommandTargetResolver targetResolver, FilePanelSourceRegistry sourceRegistry, UserMenuStore userMenu, DialogService dialogs, FormFieldFactory fields, bool local = false, Func<string, string?, string?>? editText = null) : IApplicationCommand
 {
     public string CommandId => local
         ? MenuCommandIds.SettingsOpenLocalUserMenu
@@ -52,7 +52,7 @@ internal sealed class OpenUserMenuEditorCommand(PanelCommandTargetResolver targe
         while (true)
         {
             string title = local ? "Local user menu — " + path : "User menu";
-            UserMenuEditorDialogResult result = new UserMenuEditorDialog(dialogs, fields)
+            UserMenuEditorDialogResult result = new UserMenuEditorDialog(dialogs, fields, editText)
                 .Show(workingCopy, title);
             if (!result.Changed && !pendingChanges)
                 return ApplicationCommandResult.Rendered();

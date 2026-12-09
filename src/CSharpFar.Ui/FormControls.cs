@@ -36,6 +36,10 @@ public static class FormControls
     /// <summary>Creates an unlabeled text-input row from a configured field.</summary>
     public static TextInputRow Text(TextField field) => new(field);
 
+    /// <summary>Creates a multiline input backed by an editable document.</summary>
+    public static MultiLineTextRow MultiLineText(IMultiLineTextModel model, int height = 6, bool fullScreenEditor = false) =>
+        new(model, height, fullScreenEditor);
+
     /// <summary>Creates a labeled text-input row from a configured field.</summary>
     public static LabeledTextInputRow Text(string label, TextField field) => new(label, field);
 

@@ -26,12 +26,11 @@ internal sealed class CommandHistoryCommand(DialogService dialogs, IHistoryStore
             {
                 Title = "Command History",
                 Items = history.GetCommandHistory().Reverse().ToArray(),
-                ItemText = static item => item.Command,
+                ItemText = static item => CommandLineDisplayText.Format(item.Command),
                 Presentation = SelectionDialogPresentation.Standard,
             });
-            string? command = result.IsConfirmed ? result.SelectedItem?.Command : null;
-            if (command is not null)
-                commandLine.SetText(command);
+            if (result.IsConfirmed && result.SelectedItem is { } item)
+                historyNavigator.Recall(commandLine, item);
 
             completion.Hide(temporarily: false);
             historyNavigator.Reset();

@@ -8,6 +8,27 @@ public sealed class ShellInvocationParser
 
     public ShellInvocationParser(ShellRegistry registry) => _registry = registry;
 
+    public ShellProfile? ResolveProfile(string command, string? shellId)
+    {
+        return ResolveProfile(command, shellId, out _);
+    }
+
+    public ShellProfile? ResolveProfile(string command, string? shellId, out string script)
+    {
+        script = command;
+        if (shellId is not null)
+        {
+            if (!_registry.TryGetById(shellId, out ShellProfile selected))
+                throw new ArgumentException($"Shell '{shellId}' is not registered.");
+            return selected;
+        }
+        if (!TryParse(command.TrimStart(' '), out var invocation) ||
+            !_registry.TryGetById(invocation.ShellId, out var profile))
+            return null;
+        script = invocation.Command;
+        return profile;
+    }
+
     public bool TryParse(string command, out ShellInvocation invocation)
     {
         int separator = command.IndexOf(':');

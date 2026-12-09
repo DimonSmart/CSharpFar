@@ -52,19 +52,54 @@ internal sealed class CommandLineCommandExecutor
         _hideCommandCompletion = hideCommandCompletion;
     }
 
+    public ShellProfile? ResolveShell(string command, string? shellId, out string script)
+    {
+        return _invocationParser.ResolveProfile(command, shellId, out script);
+    }
+
     public void Execute(string command)
     {
-        command = command.TrimStart(' ');
+        CommandHistoryItem? recalled = _historyNavigator.TakeOriginal(command);
+        if (recalled is null)
+        {
+            Execute(command, null);
+            return;
+        }
+
+        string original = recalled.Command;
+        if (recalled.ShellId is { } shellId && original.StartsWith(shellId + ":", StringComparison.Ordinal))
+            Execute(original, new ShellInvocation(shellId, original[(shellId.Length + 1)..]));
+        else
+            Execute(original, null);
+    }
+
+    public void Execute(string command, ShellInvocation? selectedInvocation)
+    {
+        bool multiline = command.IndexOfAny('\r', '\n') >= 0;
+        if (selectedInvocation is null && !multiline)
+            command = command.TrimStart(' ');
         string workDir = _activeState().CurrentDirectory;
         _closePanelQuickSearch();
         _commandLine.Clear();
         _hideCommandCompletion(false);
         _historyNavigator.Reset();
-        AddCommandHistory(command, workDir);
+        string historyCommand = selectedInvocation is null ? command :
+            selectedInvocation.ShellId + ":" + selectedInvocation.Command;
+        AddCommandHistory(historyCommand, workDir, selectedInvocation?.ShellId);
 
-        if (_invocationParser.TryParse(command, out ShellInvocation invocation))
+        if (selectedInvocation is not null)
         {
-            _externalCommandRunner.Execute(workDir, command, () => _shell.Execute(invocation, workDir));
+            ExecuteExternal(workDir, historyCommand, () => _shell.Execute(selectedInvocation, workDir));
+            return;
+        }
+        if (_invocationParser.TryParse(command.TrimStart(' '), out ShellInvocation invocation))
+        {
+            ExecuteExternal(workDir, command, () => _shell.Execute(invocation, workDir));
+            return;
+        }
+        if (multiline)
+        {
+            ExecuteExternal(workDir, command, () => _shell.Execute(command, workDir));
             return;
         }
 
@@ -77,14 +112,28 @@ internal sealed class CommandLineCommandExecutor
         if (_environmentVariableCommandExecutor.TryExecute(command))
             return;
 
-        _externalCommandRunner.Execute(workDir, command, () => _shell.Execute(command, workDir));
+        ExecuteExternal(workDir, command, () => _shell.Execute(command, workDir));
     }
 
-    private void AddCommandHistory(string command, string workingDirectory)
+    private void ExecuteExternal(string workDir, string display, Action execute)
+    {
+        _externalCommandRunner.Execute(workDir, display, () =>
+        {
+            try { execute(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception or ArgumentException)
+            {
+                global::System.Console.Error.WriteLine(ex.Message);
+            }
+        });
+    }
+
+    private void AddCommandHistory(string command, string workingDirectory, string? shellId)
     {
         _history.AddCommand(new CommandHistoryItem
         {
             Command = command,
+            ShellId = shellId,
             WorkingDirectory = workingDirectory,
         });
     }

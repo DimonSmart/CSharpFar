@@ -63,6 +63,10 @@ internal sealed class PanelFileViewerService
         _uriLauncher = uriLauncher;
     }
 
+    public string? EditCommandText(string text, string? shellId) =>
+        new FileEditor(_surfaces, _modalDialogs, _dialogs, _palette(), _settings.Editor,
+            _clipboard, _fields, null, null).EditText(text, shellId);
+
     public void ViewFile(string path) =>
         new FileViewer(_surfaces, _modalDialogs, _dialogs, _fields, _palette()).Show(path);
 
