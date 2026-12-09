@@ -1543,20 +1543,11 @@ internal sealed partial class FileEditor
             topLine = session.Cursor.Line - contentHeight + 1;
         }
 
-        int visualColumn = VisualColumn(session.Document.Buffer.GetLine(session.Cursor.Line), session.Cursor.Column);
-        int leftColumn = session.Viewport.LeftColumn;
-        if (contentWidth <= 0)
-        {
-            leftColumn = visualColumn;
-        }
-        else if (visualColumn < leftColumn)
-        {
-            leftColumn = visualColumn;
-        }
-        else if (visualColumn >= leftColumn + contentWidth)
-        {
-            leftColumn = visualColumn - contentWidth + 1;
-        }
+        string line = session.Document.Buffer.GetLine(session.Cursor.Line);
+        int visualColumn = VisualColumn(line, session.Cursor.Column);
+        int leftColumn = contentWidth <= 0 ? visualColumn :
+            HorizontalTextViewport.CalculateOffset(visualColumn, session.Viewport.LeftColumn,
+                VisualColumn(line, line.Length), contentWidth);
 
         return new EditorViewport { TopLine = topLine, LeftColumn = leftColumn };
     }

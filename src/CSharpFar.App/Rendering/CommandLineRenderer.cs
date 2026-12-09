@@ -22,6 +22,7 @@ internal sealed class CommandLineRenderer
     {
         ApplicationCommandLineFrame frame = CommandLineLayoutCalculator.Calculate(y, totalWidth, currentDirectory, state);
         Render(frame, currentDirectory, state);
+        state.HorizontalOffset = frame.DisplayOffset;
     }
 
     public void Render(ApplicationCommandLineFrame frame, string currentDirectory, CommandLineState state)
@@ -30,6 +31,7 @@ internal sealed class CommandLineRenderer
             return;
 
         SingleLineTextEditState presentation = CommandLinePresentationState.Create(currentDirectory, state);
+        presentation.HorizontalOffset = frame.DisplayOffset;
         SingleLineTextInput.Render(
             _screen,
             frame.Bounds.X,

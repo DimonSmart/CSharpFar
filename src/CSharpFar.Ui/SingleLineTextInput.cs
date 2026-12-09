@@ -201,13 +201,20 @@ public static class SingleLineTextInput
         CommandLineState buffer,
         CellStyle normalStyle,
         CellStyle selectedStyle,
-        bool maskInput = false)
+        bool maskInput = false) =>
+        RenderCore(screen, x, y, width, buffer, normalStyle, selectedStyle, maskInput, offset => buffer.HorizontalOffset = offset);
+
+    private static void RenderCore(
+        IUiCanvas screen, int x, int y, int width, CommandLineState buffer,
+        CellStyle normalStyle, CellStyle selectedStyle, bool maskInput, Action<int> commitOffset)
     {
         if (width <= 0)
             return;
 
-        int visibleStart = GetVisibleStart(buffer, width);
-        string displayText = maskInput ? new string('*', buffer.Text.Length) : DisplayText(buffer.Text);
+        string displayText = GetDisplayText(buffer, maskInput);
+        int offset = CalculateOffset(buffer, width, maskInput);
+        int visibleStart = ConsoleTextMetrics.Utf16IndexFromCellOffset(displayText, offset);
+        commitOffset(offset);
         string visible = displayText.Length > visibleStart ? displayText[visibleStart..] : string.Empty;
         string padded = ConsoleTextMetrics.FitToCells(visible, width);
         if (!buffer.HasSelection)
@@ -238,11 +245,18 @@ public static class SingleLineTextInput
         CellStyle selectedStyle,
         SingleLineTextHistoryState? history,
         bool maskInput = false,
-        bool renderDropdown = true)
+        bool renderDropdown = true) =>
+        Render(screen, x, y, width, buffer, normalStyle, selectedStyle, history, maskInput, renderDropdown,
+            offset => buffer.HorizontalOffset = offset);
+
+    internal static void Render(
+        IUiCanvas screen, int x, int y, int width, CommandLineState buffer,
+        CellStyle normalStyle, CellStyle selectedStyle, SingleLineTextHistoryState? history,
+        bool maskInput, bool renderDropdown, Action<int> commitOffset)
     {
         if (history is null)
         {
-            Render(screen, x, y, width, buffer, normalStyle, selectedStyle, maskInput);
+            RenderCore(screen, x, y, width, buffer, normalStyle, selectedStyle, maskInput, commitOffset);
             return;
         }
 
@@ -255,7 +269,7 @@ public static class SingleLineTextInput
             return;
         }
 
-        Render(screen, x, y, width - 1, buffer, normalStyle, selectedStyle, maskInput);
+        RenderCore(screen, x, y, width - 1, buffer, normalStyle, selectedStyle, maskInput, commitOffset);
         screen.WriteChar(x + width - 1, y, HistoryDropdownArrow, history.History.HasItems ? normalStyle : DialogStyles.DisabledControl(normalStyle));
         if (renderDropdown)
             RenderHistoryDropdown(screen, x, y, width, history);
@@ -357,28 +371,34 @@ public static class SingleLineTextInput
         return true;
     }
 
-    public static int GetCursorX(int x, int width, CommandLineState buffer)
-    {
-        int visibleStart = GetVisibleStart(buffer, width);
-        return x + ConsoleTextMetrics.CellOffsetFromUtf16Index(buffer.Text, buffer.CursorPosition) -
-            ConsoleTextMetrics.CellOffsetFromUtf16Index(buffer.Text, visibleStart);
-    }
+    public static int GetCursorX(int x, int width, CommandLineState buffer) =>
+        GetCursorX(x, width, buffer, false);
+
+    internal static int GetCursorX(int x, int width, CommandLineState buffer, bool maskInput) =>
+        x + ConsoleTextMetrics.CellOffsetFromUtf16Index(GetDisplayText(buffer, maskInput), buffer.CursorPosition)
+            - CalculateOffset(buffer, width, maskInput);
 
     public static string VisibleText(CommandLineState buffer, int width)
     {
         if (width <= 0)
             return string.Empty;
 
-        int visibleStart = GetVisibleStart(buffer, width);
-        string visible = DisplayText(buffer.Text.Length > visibleStart ? buffer.Text[visibleStart..] : string.Empty);
-        return ConsoleTextMetrics.TruncateToCells(visible, width);
+        string text = GetDisplayText(buffer, false);
+        int start = ConsoleTextMetrics.Utf16IndexFromCellOffset(text, CalculateOffset(buffer, width));
+        return ConsoleTextMetrics.TruncateToCells(text[start..], width);
     }
 
-    private static int GetVisibleStart(CommandLineState buffer, int width)
+    public static int CalculateOffset(CommandLineState buffer, int width, bool maskInput = false)
     {
-        int cursorCell = ConsoleTextMetrics.CellOffsetFromUtf16Index(buffer.Text, buffer.CursorPosition);
-        return ConsoleTextMetrics.Utf16IndexFromCellOffset(buffer.Text, Math.Max(0, cursorCell - Math.Max(0, width - 1)));
+        string text = GetDisplayText(buffer, maskInput);
+        int cursorCell = ConsoleTextMetrics.CellOffsetFromUtf16Index(text, buffer.CursorPosition);
+        int offset = HorizontalTextViewport.CalculateOffset(cursorCell, buffer.HorizontalOffset,
+            ConsoleTextMetrics.GetCellWidth(text), width);
+        return HorizontalTextViewport.AlignOffset(text, offset);
     }
+
+    internal static string GetDisplayText(CommandLineState buffer, bool maskInput) =>
+        maskInput ? new string('*', buffer.Text.Length) : DisplayText(buffer.Text);
 
     public static int AvailableDropdownContentRows(int fieldY, int screenHeight)
     {

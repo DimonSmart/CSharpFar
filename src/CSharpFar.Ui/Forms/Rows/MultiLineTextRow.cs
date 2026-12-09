@@ -24,6 +24,8 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
     private readonly bool _fullScreenEditor;
     private int _visibleRows;
     private Rect _visibleBounds;
+    private int _top;
+    private int _left;
 
     internal MultiLineTextRow(IMultiLineTextModel model, int height, bool fullScreenEditor)
     {
@@ -42,8 +44,14 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
         int line = _model.CursorLine;
         string text = _model.GetLine(line);
         int column = ConsoleTextMetrics.CellOffsetFromUtf16Index(text, _model.CursorColumn);
-        int top = Math.Max(0, line - Math.Max(1, bounds.Height) + 1);
-        int left = Math.Max(0, column - Math.Max(1, bounds.Width) + 1);
+        int height = Math.Max(1, bounds.Height);
+        int top = Math.Clamp(_top, 0, Math.Max(0, _model.LineCount - height));
+        if (line < top)
+            top = line;
+        else if (line >= top + height)
+            top = line - height + 1;
+        int left = HorizontalTextViewport.CalculateOffset(column, _left,
+            ConsoleTextMetrics.GetCellWidth(text), bounds.Width);
         return (top, left, column);
     }
 
@@ -52,9 +60,14 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
         Rect bounds = context.VisibleBounds;
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return;
-        _visibleRows = bounds.Height;
-        _visibleBounds = bounds;
         var (top, left, _) = View(bounds);
+        context.PublishOnStable(() =>
+        {
+            _visibleRows = bounds.Height;
+            _visibleBounds = bounds;
+            _top = top;
+            _left = left;
+        });
         CellStyle normal = context.Focused ? DialogStyles.FocusedInput : DialogStyles.Input;
         CellStyle selected = context.Focused ? DialogStyles.Input : DialogStyles.FocusedInput;
         context.Canvas.FillRegion(bounds, normal);
@@ -105,9 +118,8 @@ public sealed class MultiLineTextRow : FormRow, IFormFocusTarget, IFormCursorPro
     {
         if (mouse.Kind != MouseEventKind.Down || mouse.Button != MouseButton.Left || !_visibleBounds.Contains(mouse.X, mouse.Y))
             return FormInputResult.NotHandled;
-        var (top, left, _) = View(_visibleBounds);
-        int line = Math.Clamp(top + mouse.Y - _visibleBounds.Y, 0, _model.LineCount - 1);
-        int column = ConsoleTextMetrics.Utf16IndexFromCellOffset(_model.GetLine(line), left + mouse.X - _visibleBounds.X);
+        int line = Math.Clamp(_top + mouse.Y - _visibleBounds.Y, 0, _model.LineCount - 1);
+        int column = ConsoleTextMetrics.Utf16IndexFromCellOffset(_model.GetLine(line), _left + mouse.X - _visibleBounds.X);
         _model.MoveTo(line, column);
         return FormInputResult.Handled;
     }

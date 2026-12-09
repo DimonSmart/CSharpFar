@@ -65,7 +65,7 @@ public sealed partial class ScrollableFormDialog
         {
             bool focused = targetFrame.Target == effectiveFocusedTarget;
             targetFrame.Row.Render(new FormRowRenderContext(context.Canvas, targetFrame.Bounds, focused, targetFrame.Layout, context.RenderHoverMarquee,
-                Intersect(targetFrame.Bounds, context.BodyBounds)));
+                Intersect(targetFrame.Bounds, context.BodyBounds), context.PublishOnStable));
         }
 
         if (BodyRowCount > viewportRows)
@@ -93,7 +93,7 @@ public sealed partial class ScrollableFormDialog
             foreach (FormRowTargetFrame targetFrame in frame.Targets.OfType<FormRowTargetFrame>().Where(target => target.IsFooter))
             {
                 bool focused = targetFrame.Target == effectiveFocusedTarget;
-                targetFrame.Row.Render(new FormRowRenderContext(context.Canvas, targetFrame.Bounds, focused, targetFrame.Layout, context.RenderHoverMarquee));
+                targetFrame.Row.Render(new FormRowRenderContext(context.Canvas, targetFrame.Bounds, focused, targetFrame.Layout, context.RenderHoverMarquee, publishOnStable: context.PublishOnStable));
             }
         }
 

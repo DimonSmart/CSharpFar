@@ -41,14 +41,15 @@ internal sealed class FormTextInputField
         _previouslyFocused = focused;
         SingleLineTextInput.Render(context.Canvas, bounds.X, bounds.Y, bounds.Width, _buffer,
             focused ? DialogStyles.FocusedInput : DisabledFormControlPresentation.Style(Enabled, DialogStyles.Input),
-            DisabledFormControlPresentation.Style(Enabled, DialogStyles.Input), Enabled ? _history : null, maskInput: _maskInput, renderDropdown: false);
+            DisabledFormControlPresentation.Style(Enabled, DialogStyles.Input), Enabled ? _history : null, maskInput: _maskInput, renderDropdown: false,
+            commitOffset: offset => context.PublishOnStable(() => _buffer.HorizontalOffset = offset));
     }
 
     public bool TryGetCursor(FormRowRenderContext context, Rect bounds, out FormCursorPlacement cursor)
     {
-        int textWidth = _history is null ? bounds.Width : Math.Max(1, bounds.Width - 1);
-        cursor = new FormCursorPlacement(Math.Min(bounds.Right - 1, SingleLineTextInput.GetCursorX(bounds.X, textWidth, _buffer)), bounds.Y);
-        return Enabled && context.Focused && bounds.Width > 0;
+        int textWidth = _history is null ? bounds.Width : Math.Max(0, bounds.Width - 1);
+        cursor = new FormCursorPlacement(Math.Min(bounds.X + textWidth - 1, SingleLineTextInput.GetCursorX(bounds.X, textWidth, _buffer, _maskInput)), bounds.Y);
+        return Enabled && context.Focused && textWidth > 0;
     }
 
     public FormInputResult HandleKey(ConsoleKeyInfo key, FormRowInputContext context)
@@ -77,11 +78,8 @@ internal sealed class FormTextInputField
         if (mouse is not { Button: MouseButton.Left, Kind: MouseEventKind.Down } || !bounds.Contains(mouse.X, mouse.Y))
             return FormInputResult.NotHandled;
 
-        int textWidth = _history is null ? bounds.Width : Math.Max(1, bounds.Width - 1);
-        int cursorCell = ConsoleTextMetrics.CellOffsetFromUtf16Index(_buffer.Text, _buffer.CursorPosition);
-        int visibleStart = ConsoleTextMetrics.Utf16IndexFromCellOffset(_buffer.Text, Math.Max(0, cursorCell - Math.Max(0, textWidth - 1)));
-        int visibleStartCell = ConsoleTextMetrics.CellOffsetFromUtf16Index(_buffer.Text, visibleStart);
-        int target = ConsoleTextMetrics.Utf16IndexFromCellOffset(_buffer.Text, visibleStartCell + mouse.X - bounds.X);
+        string displayText = SingleLineTextInput.GetDisplayText(_buffer, _maskInput);
+        int target = ConsoleTextMetrics.Utf16IndexFromCellOffset(displayText, _buffer.HorizontalOffset + mouse.X - bounds.X);
         _buffer.MoveCursor(target - _buffer.CursorPosition);
         return FormInputResult.Handled;
     }

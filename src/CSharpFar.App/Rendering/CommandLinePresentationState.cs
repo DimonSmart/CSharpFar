@@ -12,6 +12,7 @@ internal static class CommandLinePresentationState
         string prompt = currentDirectory + ">";
         var presentation = new SingleLineTextEditState();
         presentation.SetText(prompt + CommandLineDisplayText.Format(source.Text));
+        presentation.HorizontalOffset = source.HorizontalOffset;
 
         int textOffset = prompt.Length;
         if (!source.HasSelection)
