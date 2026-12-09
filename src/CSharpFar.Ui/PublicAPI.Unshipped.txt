@@ -2748,3 +2748,9 @@ CSharpFar.Ui.IMultiLineTextModel.MoveTo(int line, int column) -> void
 CSharpFar.Ui.IMultiLineTextModel.HandleKey(System.ConsoleKeyInfo key, int visibleRows) -> bool
 CSharpFar.Ui.MultiLineTextRow
 static CSharpFar.Ui.FormControls.MultiLineText(CSharpFar.Ui.IMultiLineTextModel! model, int height = 6, bool fullScreenEditor = false) -> CSharpFar.Ui.MultiLineTextRow!
+CSharpFar.Ui.HorizontalTextViewport
+CSharpFar.Ui.SingleLineTextEditState.HorizontalOffset.get -> int
+CSharpFar.Ui.SingleLineTextEditState.HorizontalOffset.set -> void
+static CSharpFar.Ui.HorizontalTextViewport.AlignOffset(string! displayText, int offset) -> int
+static CSharpFar.Ui.HorizontalTextViewport.CalculateOffset(int cursorCell, int previousOffset, int textWidth, int viewportWidth) -> int
+static CSharpFar.Ui.SingleLineTextInput.CalculateOffset(CSharpFar.Ui.SingleLineTextEditState! buffer, int width, bool maskInput = false) -> int
