@@ -6,13 +6,13 @@ class Csharpfar < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/DimonSmart/CSharpFar/releases/download/v1.0.135/CSharpFar-v1.0.135-osx-arm64.tar.gz"
-      sha256 "bd8e9bfa740a71ed585b1361bf30a7f06ad700f3f1b06e5d7955d1d888a4d91d"
+      url "https://github.com/DimonSmart/CSharpFar/releases/download/v1.0.136/CSharpFar-v1.0.136-osx-arm64.tar.gz"
+      sha256 "14d4aff4a62ed6faa44eb3e6d3c06335821f680155d386d00a681e12432cb452"
     end
 
     on_intel do
-      url "https://github.com/DimonSmart/CSharpFar/releases/download/v1.0.135/CSharpFar-v1.0.135-osx-x64.tar.gz"
-      sha256 "5b49e95a24fc70bb104cde62336e0fdca8cc00455f90ee0bc2d02a38d00aa2fa"
+      url "https://github.com/DimonSmart/CSharpFar/releases/download/v1.0.136/CSharpFar-v1.0.136-osx-x64.tar.gz"
+      sha256 "22cc23427474bc5d2f4a314455a2cc6aee31fc74dfd6d7dc944ff8a43a323a50"
     end
   end
 
