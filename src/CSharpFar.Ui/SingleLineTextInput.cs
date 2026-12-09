@@ -216,7 +216,8 @@ public static class SingleLineTextInput
         int visibleStart = ConsoleTextMetrics.Utf16IndexFromCellOffset(displayText, offset);
         commitOffset(offset);
         string visible = displayText.Length > visibleStart ? displayText[visibleStart..] : string.Empty;
-        string padded = ConsoleTextMetrics.FitToCells(visible, width);
+        string clipped = ConsoleTextMetrics.TruncateToCells(visible, width);
+        string padded = clipped + new string(' ', width - ConsoleTextMetrics.GetCellWidth(clipped));
         if (!buffer.HasSelection)
         {
             screen.Write(x, y, padded, normalStyle);
@@ -226,12 +227,14 @@ public static class SingleLineTextInput
         int selectionStart = buffer.SelectionStart!.Value;
         int selectionEnd = selectionStart + buffer.SelectionLength;
         int cell = 0;
+        int sourceStart = visibleStart;
+        int visibleEnd = visibleStart + clipped.Length;
         foreach (var rune in padded.EnumerateRunes())
         {
-            int sourceStart = visibleStart + ConsoleTextMetrics.Utf16IndexFromCellOffset(padded, cell);
-            bool isSelected = sourceStart >= selectionStart && sourceStart < selectionEnd;
+            bool isSelected = sourceStart < visibleEnd && sourceStart >= selectionStart && sourceStart < selectionEnd;
             screen.Write(x + cell, y, rune.ToString(), isSelected ? selectedStyle : normalStyle);
             cell += ConsoleTextMetrics.GetCellWidth(rune);
+            sourceStart += rune.Utf16SequenceLength;
         }
     }
 

@@ -144,6 +144,25 @@ public sealed partial class FileEditorTests : IDisposable
     }
 
     [Fact]
+    public void Show_LeftFromLineEnd_KeepsViewportAndMovesCaret()
+    {
+        string filePath = Path.Combine(_tempDir, "horizontal-caret-context.txt");
+        string text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN";
+        File.WriteAllText(filePath, text);
+        var driver = new FakeConsoleDriver(width: 20, height: 8);
+        var highlighter = new StaticSyntaxHighlighter();
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.End, false, false, false));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.F10, false, false, false));
+
+        ShowFileEditor(new ScreenRenderer(driver), filePath, syntaxHighlighter: highlighter);
+
+        Assert.Equal(text[22..], ComposeRow(driver, y: 1, width: 19).TrimEnd());
+        Assert.Equal(17, driver.CursorX);
+        Assert.Equal(2, highlighter.CallCount);
+    }
+
+    [Fact]
     public void Show_SelectionChangeUsesFullRender()
     {
         string filePath = Path.Combine(_tempDir, "selection-full.txt");
