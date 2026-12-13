@@ -362,6 +362,8 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
         var row = ApplicationLayoutService.CommandLineRow(viewport.Size);
         var overlayBounds = new Rect(0, row, viewport.Width, 1);
         CommandCompletionState completion = _context.CommandCompletion;
+        if (!_screen.SupportsPhysicalScreenCapture)
+            completion.ClearMatches();
         if (completion.Visible)
         {
             CommandCompletionLayoutFrame layout = CommandCompletionLayout.Calculate(viewport.Size, completion.List.Count);

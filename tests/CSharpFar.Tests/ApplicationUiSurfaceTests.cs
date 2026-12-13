@@ -15,6 +15,26 @@ namespace CSharpFar.Tests;
 public sealed partial class ApplicationUiSurfaceTests
 {
     [Fact]
+    public void HiddenCompletionWithoutPhysicalCaptureDoesNotOverwriteShellOutput()
+    {
+        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false };
+        var services = Services(driver);
+        services.Session.App.WorkspaceMode = ApplicationWorkspaceMode.HiddenCommandLine;
+        services.Session.CommandLine.State.SetText("ec");
+        var completion = services.Session.CommandLine.Completion;
+        completion.SetItems(["", "echo test"]);
+        completion.Visible = true;
+        driver.WriteAt(0, 20, "shell output", ConsoleColor.Yellow);
+
+        services.Composition.Render();
+
+        Assert.False(completion.Visible);
+        Assert.Equal("ec", services.Session.CommandLine.State.Text);
+        Assert.Equal('s', driver.GetCell(0, 20).Character);
+        Assert.Equal(0, driver.RestoreCallCount);
+    }
+
+    [Fact]
     public void SurfaceContract_UsesApplicationSurfaceAsInteractiveRoot()
     {
         var services = Services();

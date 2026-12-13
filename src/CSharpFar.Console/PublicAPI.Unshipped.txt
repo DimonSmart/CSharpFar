@@ -343,3 +343,4 @@ CSharpFar.Console.Input.TerminalExtendedModifiers.Meta = 2 -> CSharpFar.Console.
 CSharpFar.Console.Input.KeyConsoleInputEvent.ExtendedModifiers.get -> CSharpFar.Console.Input.TerminalExtendedModifiers
 CSharpFar.Console.Input.KeyConsoleInputEvent.ExtendedModifiers.init -> void
 CSharpFar.Console.Input.KeyConsoleInputEvent.TryGetMacTextEditingShortcut(out System.ConsoleKeyInfo shortcut) -> bool
+CSharpFar.Console.IConsoleDriver.SupportsPhysicalScreenCapture.get -> bool

@@ -113,3 +113,4 @@ static CSharpFar.Console.Ansi.AnsiInputReadResult.operator !=(CSharpFar.Console.
 static CSharpFar.Console.Ansi.AnsiInputReadResult.operator ==(CSharpFar.Console.Ansi.AnsiInputReadResult? left, CSharpFar.Console.Ansi.AnsiInputReadResult? right) -> bool
 static CSharpFar.Console.Ansi.AnsiTerminalConsoleDriver.CreateLinux() -> CSharpFar.Console.Ansi.AnsiTerminalConsoleDriver!
 static CSharpFar.Console.Ansi.AnsiTerminalConsoleDriver.CreateMacOs() -> CSharpFar.Console.Ansi.AnsiTerminalConsoleDriver!
+CSharpFar.Console.Ansi.AnsiTerminalConsoleDriver.SupportsPhysicalScreenCapture.get -> bool

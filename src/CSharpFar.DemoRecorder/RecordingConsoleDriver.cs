@@ -132,6 +132,8 @@ internal sealed class RecordingConsoleDriver : IConsoleDriver, IConsoleOutputMod
     public void RestoreApplicationInputMode() { }
     public IDisposable EnterChildProcessConsoleMode() => NoOpDisposable.Instance;
 
+    public bool SupportsPhysicalScreenCapture => true;
+
     public ScreenSnapshot Capture(Rect region)
     {
         var cells = new SnapshotCell[region.Height, region.Width];

@@ -20,6 +20,11 @@ internal sealed class ShellUnderlayService
     public void Capture()
     {
         RemoveHiddenOverlay();
+        if (!_screen.SupportsPhysicalScreenCapture)
+        {
+            _underlay = null;
+            return;
+        }
         var viewport = _screen.GetViewport();
         HiddenResizeTrace.Write($"ShellUnderlay.Capture viewport={HiddenResizeTrace.Viewport(viewport)}");
         _underlay = _screen.Capture(new Rect(0, 0, viewport.Width, viewport.Height));
@@ -39,6 +44,8 @@ internal sealed class ShellUnderlayService
     public void RestoreOrClearVisibleArea()
     {
         RemoveHiddenOverlay();
+        if (!_screen.SupportsPhysicalScreenCapture)
+            return;
 
         if (_underlay is null)
         {
@@ -54,6 +61,8 @@ internal sealed class ShellUnderlayService
 
     public void PrepareHiddenOverlay(ConsoleViewport viewport, Rect bounds)
     {
+        if (!_screen.SupportsPhysicalScreenCapture)
+            return;
         int left = Math.Clamp(bounds.X, 0, viewport.Width);
         int top = Math.Clamp(bounds.Y, 0, viewport.Height);
         int right = Math.Clamp(bounds.Right, 0, viewport.Width);
@@ -92,6 +101,8 @@ internal sealed class ShellUnderlayService
 
     public void RemoveHiddenOverlayAfterReflow()
     {
+        if (!_screen.SupportsPhysicalScreenCapture)
+            return;
         ScreenSnapshot? rendered = _renderedHiddenOverlay;
         RemoveHiddenOverlay();
         if (rendered is null)

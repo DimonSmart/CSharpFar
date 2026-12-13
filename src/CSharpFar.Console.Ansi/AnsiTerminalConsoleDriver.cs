@@ -308,6 +308,8 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
         _cursorVisible = visible;
     }
 
+    public bool SupportsPhysicalScreenCapture => false;
+
     public ScreenSnapshot Capture(Rect region) =>
         new(GetViewport(), region, new SnapshotCell[Math.Max(0, region.Height), Math.Max(0, region.Width)]);
 

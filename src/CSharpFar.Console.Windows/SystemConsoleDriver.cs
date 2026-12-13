@@ -13,6 +13,8 @@ namespace CSharpFar.Console;
 /// </summary>
 public sealed class SystemConsoleDriver : IConsoleDriver, IConsoleFrameWriter, IConsoleOutputModeDriver, ITerminalScreenMode, IConsoleInputDiagnostics, IDisposable
 {
+    public bool SupportsPhysicalScreenCapture => true;
+
     private const string EnterAltScreen = "\x1b[?1049h";
     private const string LeaveAltScreen = "\x1b[?1049l";
     private const string HideCursor = "\x1b[?25l";
