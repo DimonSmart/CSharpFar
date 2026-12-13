@@ -33,6 +33,16 @@ sealed class Remote(string path,string window)
     public void Resize(int cols,int rows)=>Request("resize-os-window",new{match="id:"+window,action="resize",unit="cells",width=cols,height=rows,incremental=false});
     public void Scroll(string where)=>Request("scroll-window",new{match="id:"+window,amount=new object?[]{where,null}});
     public string Read(string extent="screen")=>Request("get-text",new{match="id:"+window,extent,ansi=true,cursor=true,wrap_markers=true});
+    public string PlatformWindowId()
+    {
+        using var json=JsonDocument.Parse(Request("ls",new{}));
+        foreach(var os in json.RootElement.EnumerateArray())
+        foreach(var tab in os.GetProperty("tabs").EnumerateArray())
+        foreach(var w in tab.GetProperty("windows").EnumerateArray())
+            if(w.GetProperty("id").ToString()==window)
+                return "0x"+os.GetProperty("platform_window_id").GetUInt64().ToString("x");
+        throw new IOException("X11 window missing");
+    }
     public (int Cols,int Rows) Size()
     {
         using var json=JsonDocument.Parse(Request("ls",new{}));

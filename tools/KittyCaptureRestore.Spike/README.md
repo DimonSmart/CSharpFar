@@ -35,3 +35,7 @@ A successful CI run is not proof of macOS or arbitrary terminal-state equivalenc
 The current production SnapshotCell uses char and ConsoleColor; lossless RGB and
 graphemes need an extended representation. Do not enable Remote Control globally.
 The push trigger is confined to the experimental branch and paths.
+
+T24 uses Kitty graphics acknowledgement and the exact X11 window ID. It verifies
+fixture-colored pixels independently, checks image visibility during the popup,
+and distinguishes a failed fixture (ERROR) from a graphics limitation (FAIL).

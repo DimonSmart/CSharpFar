@@ -40,7 +40,7 @@ try
     // DSR is a PTY round trip, not a sleep or a remote-control ordering assumption.
     Run("stty", ["-icanon", "-echo", "min", "1", "time", "0"]);
     Progress("PTY configured");
-    void Sync()
+    string Sync()
     {
         CheckBudget();
         Write(E + "6n");
@@ -55,7 +55,7 @@ try
             int n = (int)Native.read(0, buffer, (nuint)buffer.Length);
             if (n <= 0) break;
             reply.Append(Encoding.ASCII.GetString(buffer, 0, n));
-            if (Regex.IsMatch(reply.ToString(), @"\x1b\[\d+;\d+R")) return;
+            if (Regex.IsMatch(reply.ToString(), @"\x1b\[\d+;\d+R")) return reply.ToString();
         }
         throw new IOException("No terminal DSR reply: " + reply);
     }
@@ -118,7 +118,7 @@ try
     {
         if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("DISPLAY") is null) return;
         Thread.Sleep(150); // render settling only; DSR has already verified PTY processing
-        Run("import", ["-window","root",Path.Combine(dir,name+".png")]);
+        Run("import", ["-window",client.PlatformWindowId(),Path.Combine(dir,name+".png")]);
     }
     long PixelDifference(string dir,string a,string b)
     {
@@ -128,7 +128,19 @@ try
         var error=p.StandardError.ReadToEndAsync();
         if(!p.WaitForExit(5000)){p.Kill(true);throw new IOException("Image compare timed out");}
         if(p.ExitCode>1)throw new IOException(error.GetAwaiter().GetResult());
-        return long.Parse(error.GetAwaiter().GetResult().Trim(),CultureInfo.InvariantCulture);
+        return checked((long)double.Parse(error.GetAwaiter().GetResult().Trim(),CultureInfo.InvariantCulture));
+    }
+    long CountFixturePixels(string dir,string name)
+    {
+        var psi=new ProcessStartInfo("convert"){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true};
+        foreach(var arg in new[]{Path.Combine(dir,name+".png"),"-depth","8","-format","%c","histogram:info:-"})psi.ArgumentList.Add(arg);
+        using var p=Process.Start(psi)!;
+        var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
+        if(!p.WaitForExit(5000)){p.Kill(true);throw new IOException("Image histogram timed out");}
+        if(p.ExitCode!=0)throw new IOException(stderr.GetAwaiter().GetResult());
+        var histogram=stdout.GetAwaiter().GetResult();
+        var match=Regex.Match(histogram,@"(?im)^\s*(\d+):[^\r\n]*#FF14B4(?:FF)?\b");
+        return match.Success?long.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture):0;
     }
     void Test(string id, Region region, int repetitions=1)
     {
@@ -229,6 +241,8 @@ try
         Progress("START "+id);
         try { body(dir); results.Add(new(id,"PASS",File.Exists(Path.Combine(dir,"diff.txt"))?File.ReadAllText(Path.Combine(dir,"diff.txt")):"Verified")); }
         catch(NotSupportedException e){results.Add(new(id,"UNSUPPORTED",e.Message));}
+        catch(IOException e){results.Add(new(id,"ERROR",e.ToString()));}
+        catch(TimeoutException e){results.Add(new(id,"ERROR",e.ToString()));}
         catch(Exception e){results.Add(new(id,"FAIL",e.ToString()));}
         finally{Progress($"{id}: {results.Last().Status}");SaveEvidence();}
     }
@@ -370,19 +384,34 @@ try
             // Draw a real Kitty RGB image on top of text, at the popup's position.
             var rgb=new byte[16*16*3];
             for(int i=0;i<rgb.Length;i+=3){rgb[i]=255;rgb[i+1]=20;rgb[i+2]=180;}
-            Write(Pos(center.Y,center.X)+"\u001b_Ga=T,f=24,s=16,v=16,c=8,r=4,i=42,q=2;"+Convert.ToBase64String(rgb)+"\u001b\\"+Pos(0,0));Sync();
+            Write(Pos(center.Y,center.X)+"\u001b_Ga=T,f=24,t=d,s=16,v=16,c=8,r=4,i=42,p=1,C=1,z=1,q=0,m=0;"+Convert.ToBase64String(rgb)+"\u001b\\"+Pos(0,0));
             try
             {
-                ScreenShot(dir,"before");
-                Assert(PixelDifference(dir,"baseline","before")>0,"Graphics fixture not visible");
+                var response=Sync();
+                File.WriteAllText(Path.Combine(dir,"graphics-reply.txt"),response);
+                if(!Regex.IsMatch(response,@"\x1b_Gi=42(?:,p=1)?;OK\x1b\\"))
+                    throw new IOException("Graphics transmission/placement not acknowledged: "+response);
+                long beforePixels=0;
+                WaitFor(()=>
+                {
+                    ScreenShot(dir,"before");
+                    beforePixels=CountFixturePixels(dir,"before");
+                    return beforePixels>0;
+                },"Graphics acknowledged but fixture not visible in targeted X11 window");
+                if(CountFixturePixels(dir,"baseline")!=0)
+                    throw new IOException("Fixture color already present in baseline");
                 var before=State(client);
                 var snapshot=Screen.Parse(before.Screen,cols,rows);
                 Popup(center);Write(E+"?25l");Sync();ScreenShot(dir,"during");
+                Assert(Screen.Parse(Capture(),cols,rows).ContainsPopup(center),"Popup not drawn into cells");
+                var duringPixels=CountFixturePixels(dir,"during");
                 Assert(PixelDifference(dir,"before","during")>0,"Popup not visibly different");
                 Write(snapshot.Restore(center));Sync();ScreenShot(dir,"after");
+                var afterPixels=CountFixturePixels(dir,"after");
                 var diff=PixelDifference(dir,"before","after");
-                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Image before/after pixel differences={diff}");
-                Assert(diff==0,"Image or surrounding pixels changed after text restore");
+                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Image pixels before/during/after={beforePixels}/{duringPixels}/{afterPixels}; before/after pixel differences={diff}; image obscured by popup={duringPixels==0}");
+                Assert(diff==0 && beforePixels==afterPixels,"Image or surrounding pixels changed after text restore");
+                Assert(duringPixels==0,"Image remained visible above the text popup");
             }
             finally{Write("\u001b_Ga=d,d=I,i=42,q=2;\u001b\\");Sync();}
         });
