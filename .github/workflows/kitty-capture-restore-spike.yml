@@ -13,6 +13,10 @@ jobs:
   experiment:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [80x24, 120x40, 200x60]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -27,20 +31,24 @@ jobs:
           tar -xf "$RUNNER_TEMP/kitty.txz" -C "$RUNNER_TEMP/kitty-spike"
           echo "$RUNNER_TEMP/kitty-spike/bin" >> "$GITHUB_PATH"
       - name: Build isolated experiment
-        run: dotnet build tools/KittyCaptureRestore.Spike -c Release
+        run: HUSKY=0 dotnet build tools/KittyCaptureRestore.Spike -c Release
       - name: Run real Kitty
+        timeout-minutes: 3
         run: |
           export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a -s '-screen 0 3200x1800x24' bash tools/KittyCaptureRestore.Spike/run.sh "$PWD/kitty-capture-restore-results"
+          xvfb-run -a -s '-screen 0 3200x1800x24' bash tools/KittyCaptureRestore.Spike/run.sh "$PWD/kitty-capture-restore-results" "${{ matrix.viewport }}"
       - name: Summarize
         if: always()
         run: |
           for f in kitty-capture-restore-results/*/report.md; do
             if test -f "$f"; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; fi
           done
+          for f in kitty-capture-restore-results/*/progress.log kitty-capture-restore-results/*/kitty.log; do
+            if test -f "$f"; then echo "=== $f ==="; tail -n 40 "$f"; fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kitty-capture-restore-results
+          name: kitty-capture-restore-results-${{ matrix.viewport }}
           path: kitty-capture-restore-results/
           if-no-files-found: warn

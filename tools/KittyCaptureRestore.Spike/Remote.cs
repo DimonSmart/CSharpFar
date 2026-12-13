@@ -9,7 +9,7 @@ sealed class Remote(string path,string window)
     string Request(string cmd,object payload)
     {
         using var s=new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
-        s.ReceiveTimeout=3000; s.SendTimeout=3000;
+        s.ReceiveTimeout=1500; s.SendTimeout=1500;
         s.Connect(new UnixDomainSocketEndPoint(path));
         var request=Encoding.UTF8.GetBytes(Prefix+JsonSerializer.Serialize(new{cmd,version=new[]{0,49,2},payload})+End);
         for(int sent=0;sent<request.Length;) sent+=s.Send(request.AsSpan(sent));
@@ -47,7 +47,7 @@ sealed class Remote(string path,string window)
         foreach(var a in new[]{"@","--to","unix:"+path,"get-text","--match","id:"+window,"--extent","screen","--ansi","--add-wrap-markers","--add-cursor"})psi.ArgumentList.Add(a);
         using var p=Process.Start(psi)!;
         var stdout=p.StandardOutput.ReadToEndAsync(); var stderr=p.StandardError.ReadToEndAsync();
-        if(!p.WaitForExit(5000)){p.Kill(true);throw new IOException("kitten timed out");}
+        if(!p.WaitForExit(3000)){p.Kill(true);throw new IOException("kitten timed out");}
         if(p.ExitCode!=0)throw new IOException(stderr.GetAwaiter().GetResult());
         return stdout.GetAwaiter().GetResult();
     }

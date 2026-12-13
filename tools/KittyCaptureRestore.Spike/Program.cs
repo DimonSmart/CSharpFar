@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
@@ -16,6 +17,13 @@ var results = new List<Result>();
 var perf = new List<Sample>();
 var client = new Remote(socket, window);
 int exit = 1;
+var budget = Stopwatch.StartNew();
+void Progress(string message) => File.AppendAllText(Path.Combine(output,"progress.log"), $"{budget.Elapsed.TotalSeconds:F2}s {message}\n");
+void CheckBudget()
+{
+    if (budget.Elapsed > TimeSpan.FromSeconds(100)) throw new TimeoutException("Probe exceeded 100s cooperative budget");
+}
+Progress("Child started");
 try
 {
     var deadline = Stopwatch.StartNew();
@@ -24,22 +32,28 @@ try
         try { client.Read(); break; }
         catch when (deadline.Elapsed < TimeSpan.FromSeconds(10)) { Thread.Sleep(100); }
     }
+    Progress("Remote control ready");
     var dimensions = client.Size();
     File.WriteAllText(Path.Combine(output, "size.txt"), $"{dimensions.Cols}x{dimensions.Rows}");
     if (dimensions != (cols, rows))
         throw new InvalidOperationException($"Requested {cols}x{rows}, actual {dimensions}.");
     // DSR is a PTY round trip, not a sleep or a remote-control ordering assumption.
-    Run("stty", ["-icanon", "-echo", "min", "0", "time", "5"]);
-    using var input = Console.OpenStandardInput();
+    Run("stty", ["-icanon", "-echo", "min", "1", "time", "0"]);
+    Progress("PTY configured");
     void Sync()
     {
+        CheckBudget();
         Write(E + "6n");
         var reply = new StringBuilder();
         var buffer = new byte[128];
         var timer = Stopwatch.StartNew();
-        while (timer.ElapsedMilliseconds < 3000)
+        while (timer.ElapsedMilliseconds < 1500)
         {
-            var n = input.Read(buffer);
+            var poll = new Native.PollFd { Fd = 0, Events = 1 };
+            int ready = Native.poll(ref poll, 1, Math.Max(1, 1500-(int)timer.ElapsedMilliseconds));
+            if (ready <= 0 || (poll.Revents & 1) == 0) break;
+            int n = (int)Native.read(0, buffer, (nuint)buffer.Length);
+            if (n <= 0) break;
             reply.Append(Encoding.ASCII.GetString(buffer, 0, n));
             if (Regex.IsMatch(reply.ToString(), @"\x1b\[\d+;\d+R")) return;
         }
@@ -108,6 +122,8 @@ try
     }
     void Test(string id, Region region, int repetitions=1)
     {
+        CheckBudget();
+        Progress($"START {id} ({repetitions} cycles)");
         var dir = Path.Combine(output,"scenarios",id);
         Directory.CreateDirectory(dir);
         try
@@ -118,6 +134,8 @@ try
             var maxDiff=0;
             for (int i=0;i<repetitions;i++)
             {
+                CheckBudget();
+                if (i%10==0 && repetitions>1) Progress($"{id} cycle {i+1}/{repetitions}");
                 if (id=="T12") region = new Region(6,4, 8+i%17, 3+i%5);
                 if (id=="T14") region = new Region(4+i%12,3+i%8,12,4);
                 var beforeRaw=Capture();
@@ -161,8 +179,10 @@ try
             results.Add(new(id,"PASS",$"{repetitions} cycle(s); cells={maxDiff}; raw equality={rawEqual}"));
         }
         catch(NotSupportedException e) { results.Add(new(id,"UNSUPPORTED",e.Message)); }
-        catch(IOException e) { results.Add(new(id,"ERROR",e.Message)); }
+        catch(IOException e) { results.Add(new(id,"ERROR",e.Message)); throw; }
+        catch(TimeoutException e) { results.Add(new(id,"ERROR",e.Message)); throw; }
         catch(Exception e) { results.Add(new(id,"FAIL",e.Message)); }
+        finally { Progress($"{id}: {results.LastOrDefault()?.Status}"); SaveEvidence(); }
     }
     string History(string value,int height)
     {
@@ -190,13 +210,19 @@ try
             results.Add(new(id,"SKIPPED","Not implemented in the initial probe; requires independent state/invalidation or graphics check"));
     }
     else Test("T01",center);
+    SaveEvidence();
+    if (!results.Any(r=>r.Id=="T01" && r.Status=="PASS")) throw new IOException("Basic ASCII restore not proven; benchmark skipped");
     Reset("T06");
     // Benchmark both transports, parser, rectangle extraction/encoding, and actual PTY restore.
     foreach(var transport in new[]{"socket","kitten"})
     {
         string Read() => transport=="socket"?client.Read():client.Cli();
-        for(int i=-5;i<100;i++)
+        int count=transport=="socket"?100:20;
+        Progress($"START benchmark {transport} ({count} samples)");
+        for(int i=-3;i<count;i++)
         {
+            CheckBudget();
+            if(i%10==0) { Progress($"benchmark {transport} {i}/{count}"); SaveEvidence(); }
             var sw=Stopwatch.StartNew();
             var raw=Read(); var read=sw.Elapsed.TotalMilliseconds;
             var reference=client.Read();
@@ -219,6 +245,15 @@ catch(Exception e)
 }
 finally
 {
+    SaveEvidence();
+    Progress($"Finished: exit={exit}");
+    File.WriteAllText(Path.Combine(output,"exit-code.tmp"),exit.ToString());
+    File.Move(Path.Combine(output,"exit-code.tmp"),Path.Combine(output,"exit-code"),true);
+}
+return exit;
+
+void SaveEvidence()
+{
     File.WriteAllText(Path.Combine(output,"results.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));
     var csv=new List<string>{"transport,width,height,read_ms,parse_ms,extract_ms,restore_ms,cycle_ms,received_bytes,sent_bytes"};
     csv.AddRange(perf.Select(p=>FormattableString.Invariant($"{p.Transport},{p.Width},{p.Height},{p.Read},{p.Parse},{p.Extract},{p.Apply},{p.Cycle},{p.Received},{p.Sent}")));
@@ -233,10 +268,7 @@ finally
         report.AppendLine(FormattableString.Invariant($"| {g.Key.Transport} | {g.Key.Width}x{g.Key.Height} | {metric.Name} | {v.Length} | {v[(v.Length-1)/2]:F2} | {v[(int)Math.Ceiling(v.Length*.95)-1]:F2} | {v[^1]:F2} |"));
     }
     File.WriteAllText(Path.Combine(output,"report.md"),report.ToString());
-    File.WriteAllText(Path.Combine(output,"exit-code.tmp"),exit.ToString());
-    File.Move(Path.Combine(output,"exit-code.tmp"),Path.Combine(output,"exit-code"),true);
 }
-return exit;
 
 static void Write(string s){Console.Write(s);Console.Out.Flush();}
 static string Pos(int y,int x)=>$"\u001b[{y+1};{x+1}H";
@@ -251,3 +283,11 @@ static void Run(string file,string[] args,bool allowDifference=false)
 record Result(string Id,string Status,string Detail);
 record Sample(string Transport,int Width,int Height,double Read,double Parse,double Extract,double Apply,double Cycle,int Received,int Sent);
 record struct Region(int X,int Y,int W,int H);
+
+static class Native
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PollFd { public int Fd; public short Events; public short Revents; }
+    [DllImport("libc", SetLastError=true)] public static extern int poll(ref PollFd fds, uint count, int timeout);
+    [DllImport("libc", SetLastError=true)] public static extern nint read(int fd, byte[] buffer, nuint count);
+}

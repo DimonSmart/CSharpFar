@@ -7,25 +7,40 @@ export LIBGL_ALWAYS_SOFTWARE=1
 tmp="$(mktemp -d)"
 chmod 700 "$tmp"
 pid=""
-cleanup() {
-  if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
-  rm -rf "$tmp"
+stop_kitty() {
+  if [[ -n "$pid" ]]; then
+    kill "$pid" 2>/dev/null || true
+    for ((k=0;k<20;k++)); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep .1
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=""
+  fi
 }
+cleanup() { stop_kitty; rm -rf "$tmp"; }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 {
   uname -a
   kitty --version
   dotnet --info
-  echo "DISPLAY=$DISPLAY"
+  echo "DISPLAY=${DISPLAY:-}"
 } > "$out/environment.txt" 2>&1
 options=()
 if [[ "$(uname)" == Linux ]]; then options+=(-o linux_display_server=x11); fi
 status=0
-for size in 80x24 120x40 200x60; do
+shift
+if [[ $# == 0 ]]; then set -- 80x24 120x40 200x60; fi
+for size in "$@"; do
   cols="${size%x*}"; rows="${size#*x}"
   dir="$out/$size"; mkdir -p "$dir"
+  rm -f "$dir/exit-code" "$dir/progress.log"
   sock="$tmp/k-$size"
   export SPIKE_SOCKET="$sock" SPIKE_OUTPUT="$dir" SPIKE_COLS="$cols" SPIKE_ROWS="$rows"
+  echo "Starting Kitty $size"
   kitty --config NONE "${options[@]}" -o allow_remote_control=socket-only \
     -o "initial_window_width=${cols}c" -o "initial_window_height=${rows}c" \
     -o remember_window_size=no -o font_family="DejaVu Sans Mono" -o font_size=11 \
@@ -35,22 +50,23 @@ for size in 80x24 120x40 200x60; do
     dotnet "$here/bin/Release/net10.0/KittyCaptureRestore.Spike.dll" \
     > "$dir/kitty.log" 2>&1 &
   pid=$!
-  ready=0
-  for ((i=0;i<100;i++)); do
-    if [[ -f "$dir/exit-code" ]]; then ready=1; break; fi
-    if [[ -S "$sock" ]] && kitten @ --to "unix:$sock" ls > "$dir/windows.json" 2>/dev/null; then ready=1; break; fi
-    kill -0 "$pid" 2>/dev/null || break
-    sleep .1
+  start=$SECONDS
+  limit="${SPIKE_MAX_SECONDS:-120}"
+  # The child checks the targeted remote-control connection itself.
+  # No unbounded kitten subprocess or wait for a live GUI process.
+  while [[ ! -f "$dir/exit-code" ]] && kill -0 "$pid" 2>/dev/null && (( SECONDS-start < limit )); do
+    sleep .25
   done
-  if [[ "$ready" != 1 ]]; then echo "ERROR: Kitty remote control never became ready" >> "$dir/kitty.log"; status=1
-  else
-    for ((i=0;i<2400;i++)); do
-      [[ -f "$dir/exit-code" ]] && break
-      kill -0 "$pid" 2>/dev/null || break
-      sleep .1
-    done
-    if [[ ! -f "$dir/exit-code" ]] || [[ "$(cat "$dir/exit-code")" != 0 ]]; then status=1; fi
+  if [[ ! -f "$dir/exit-code" ]]; then
+    echo "ERROR: Kitty $size exited early or exceeded ${limit}s" | tee -a "$dir/progress.log"
+    printf '\n**ERROR:** probe did not finish within watchdog budget or Kitty exited early.\n' >> "$dir/report.md"
+    status=1
+  elif [[ "$(cat "$dir/exit-code")" != 0 ]]; then
+    status=1
   fi
-  kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; pid=""
+  stop_kitty
+  if [[ -f "$dir/progress.log" ]]; then tail -n 40 "$dir/progress.log"; fi
+  if [[ -f "$dir/report.md" ]]; then cat "$dir/report.md"; fi
+  tail -n 20 "$dir/kitty.log"
 done
 exit "$status"

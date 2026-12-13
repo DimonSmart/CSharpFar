@@ -26,3 +26,14 @@ T21/T22/T24/T26/T27/T28 are not implemented. Screenshot comparison is supplement
 The current production SnapshotCell uses char and ConsoleColor; lossless RGB and
 graphemes need an extended representation. Do not enable Remote Control globally.
 No GO decision until actual CI evidence is available.
+
+## CI time budget
+
+Matrix jobs isolate the three viewports (fail-fast disabled). The shell watchdog
+stops each Kitty after 120 seconds; the child has a 100-second cooperative budget
+and the CI step a 3-minute limit within the unchanged 10-minute job. Native poll
+bounds DSR reads independently of .NET console stream behavior. Reports and
+progress are checkpointed during execution and printed even if a job fails.
+A timed-out or incomplete run is not a PASS. The smoke benchmark keeps 100 socket
+samples and reduces the CLI transport to 20 samples per viewport; this is a
+preliminary CLI estimate, not the full 100-sample acceptance benchmark.
