@@ -1,0 +1,73 @@
+name: Kitty Capture Restore Integration
+on:
+  workflow_dispatch:
+  # Bootstrap only: the connector cannot dispatch a new workflow.
+  push:
+    branches: [feature/kitty-capture-restore]
+    paths:
+      - '.github/workflows/kitty-capture-restore-integration.yml'
+      - 'tools/KittyCaptureRestore.Integration/**'
+      - 'src/CSharpFar.Console.Ansi/**'
+      - 'src/CSharpFar.Console/**'
+      - 'tests/**'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [80x24, 120x40, 200x60]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install real Kitty and X11 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libgl1 libegl1 libxkbcommon-x11-0 libxcb-xkb1 libxcb-cursor0 libdbus-1-3 libfontconfig1 fonts-dejavu-core fonts-dejavu-mono fonts-noto-color-emoji imagemagick
+          mkdir -p "$RUNNER_TEMP/kitty-spike" kitty-capture-restore-results
+          curl --fail --location --retry 3 https://github.com/kovidgoyal/kitty/releases/download/v0.49.2/kitty-0.49.2-x86_64.txz -o "$RUNNER_TEMP/kitty.txz"
+          tar -xf "$RUNNER_TEMP/kitty.txz" -C "$RUNNER_TEMP/kitty-spike"
+          echo "$RUNNER_TEMP/kitty-spike/bin" >> "$GITHUB_PATH"
+      - name: Build production primitive integration
+        run: HUSKY=0 dotnet build tools/KittyCaptureRestore.Integration -c Release
+      - name: Run real Kitty
+        timeout-minutes: 3
+        run: |
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s '-screen 0 3200x1800x24' bash tools/KittyCaptureRestore.Integration/run.sh "$PWD/kitty-capture-restore-results" "${{ matrix.viewport }}"
+      - name: Summarize
+        if: always()
+        run: |
+          for f in kitty-capture-restore-results/*/report.md; do
+            if test -f "$f"; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+          for f in kitty-capture-restore-results/*/progress.log kitty-capture-restore-results/*/kitty.log; do
+            if test -f "$f"; then echo "=== $f ==="; tail -n 40 "$f"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kitty-capture-restore-results-${{ matrix.viewport }}
+          path: kitty-capture-restore-results/
+          if-no-files-found: warn
+
+  unit:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/CSharpFar.Console.Ansi.Tests -c Release
+      - run: dotnet test tests/CSharpFar.Ui.Tests -c Release
+      - run: dotnet test tests/CSharpFar.Tests -c Release --filter "FullyQualifiedName~ApplicationUiSurfaceTests|FullyQualifiedName~UnderlaySnapshotTests"
