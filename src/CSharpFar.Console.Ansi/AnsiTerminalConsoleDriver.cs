@@ -308,6 +308,9 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
         _cursorVisible = visible;
     }
 
+    internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default) =>
+        _inputReader is UnixRawTerminalInputReader raw && raw.TrySynchronizeOutput(cancellationToken);
+
     public bool SupportsPhysicalScreenCapture => false;
 
     public ScreenSnapshot Capture(Rect region) =>

@@ -88,6 +88,7 @@ internal sealed class UnixRawTerminalInputReader : ConsoleInputReaderBase, IMous
 
     private readonly IAnsiInputByteReader _input;
     private readonly KittyKeyboardProtocolController _keyboardProtocol;
+    private readonly TerminalReplyRouter _terminalReplies;
     private readonly AnsiConsoleInputParser _parser;
     private readonly ITerminalInputMode _terminalMode;
     private readonly IModifierKeyTracker? _modifierKeyTracker;
@@ -115,6 +116,7 @@ internal sealed class UnixRawTerminalInputReader : ConsoleInputReaderBase, IMous
         var replayInput = new ReplayAnsiInputByteReader(input);
         _input = replayInput;
         _writeControl = writeControl;
+        _terminalReplies = new TerminalReplyRouter(input, replayInput.Replay, writeControl);
         _keyboardProtocol = new KittyKeyboardProtocolController(
             replayInput,
             writeControl,
@@ -217,6 +219,15 @@ internal sealed class UnixRawTerminalInputReader : ConsoleInputReaderBase, IMous
 
         inputEvent = null;
         return false;
+    }
+
+    // Must run on the same composition/input owner, not on a background reader.
+    internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default)
+    {
+        if (!_active || _disposed)
+            return false;
+        EnsureTerminalModeForRead();
+        return _terminalReplies.TrySynchronize(cancellationToken: cancellationToken);
     }
 
     private void EnsureTerminalModeForRead()

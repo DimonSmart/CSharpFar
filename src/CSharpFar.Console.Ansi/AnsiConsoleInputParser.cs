@@ -35,6 +35,12 @@ internal sealed class AnsiConsoleInputParser
     {
         focusChanged = null;
         AnsiInputReadResult parsed = _keyParser.Read(input);
+        // A late DEC-private CPR is a terminal reply, not an Escape/F3 key.
+        if (TerminalReplyRouter.IsPrivateCursorReport(parsed.Bytes))
+        {
+            inputEvent = null;
+            return false;
+        }
         if (parsed.Bytes.AsSpan().SequenceEqual("\x1b[I"u8))
         {
             focusChanged = true;
