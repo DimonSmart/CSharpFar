@@ -61,8 +61,8 @@ try
     }
     void Reset(string id)
     {
-        Write(E+"?1049l"+E+"0m"+E+"?7l"+E+"2J"+E+"H");
-        if (id == "T16")
+        Write(E+"?1049l"+E+"0m"+E+"?7l"+E+"2J"+E+"3J"+E+"H");
+        if (id is "T16" or "T22")
         {
             Write(E+"?7h");
             for (var y=0;y<rows+4;y++) Write($"history-{y:D3}\r\n");
@@ -108,7 +108,7 @@ try
         if (id == "T20")
             Write(E+"?7h"+Pos(1,0)+new string('W',cols+3)+E+"?7l");
         if (id == "T25")
-            Write(Pos(3,8)+"\u001b]8;;https://example.invalid\u001b\\LINK\u001b]8;;\u001b\\");
+            Write(Pos(5,8)+"\u001b]8;id=spike-link;https://example.invalid\u001b\\LINK\u001b]8;;\u001b\\");
         Write(E+"0m"+E+"?7h"+E+"2 q"+E+"?25h"+Pos(1,3));
         Sync();
     }
@@ -119,6 +119,16 @@ try
         if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("DISPLAY") is null) return;
         Thread.Sleep(150); // render settling only; DSR has already verified PTY processing
         Run("import", ["-window","root",Path.Combine(dir,name+".png")]);
+    }
+    long PixelDifference(string dir,string a,string b)
+    {
+        var psi=new ProcessStartInfo("compare"){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true};
+        foreach(var arg in new[]{"-metric","AE",Path.Combine(dir,a+".png"),Path.Combine(dir,b+".png"),Path.Combine(dir,$"diff-{a}-{b}.png")})psi.ArgumentList.Add(arg);
+        using var p=Process.Start(psi)!;
+        var error=p.StandardError.ReadToEndAsync();
+        if(!p.WaitForExit(5000)){p.Kill(true);throw new IOException("Image compare timed out");}
+        if(p.ExitCode>1)throw new IOException(error.GetAwaiter().GetResult());
+        return long.Parse(error.GetAwaiter().GetResult().Trim(),CultureInfo.InvariantCulture);
     }
     void Test(string id, Region region, int repetitions=1)
     {
@@ -143,7 +153,9 @@ try
                 var before=Screen.Parse(beforeRaw,cols,rows);
                 var snapshot=Screen.Parse(Capture(),cols,rows);
                 if (before.Difference(snapshot,null)!=0) throw new IOException("Capture differs from control snapshot");
-                if (!snapshot.Safe(region)) throw new NotSupportedException("Region splits a wide character");
+                var expanded=snapshot.Expand(region);
+                if(id=="T19" && expanded==region)throw new Exception("Fixture did not split a wide character");
+                if(id=="T20" && !before.Wrap[1])throw new Exception("Fixture did not produce an automatic wrap");
                 var historyBefore=client.Read("all");
                 if (screenshots && i==0) ScreenShot(dir,"before");
                 var popup=new StringBuilder(E+"?7l"+E+"0m"+E+"97;45m");
@@ -155,10 +167,10 @@ try
                 File.WriteAllText(Path.Combine(dir,"during.ansi"),duringRaw);
                 if (screenshots && i==0) ScreenShot(dir,"during");
                 var during=Screen.Parse(duringRaw,cols,rows);
-                int inside=before.Difference(during,region), outside=before.Difference(during,region,true);
+                int inside=before.Difference(during,region), outside=before.Difference(during,expanded,true);
                 if (inside==0 || outside!=0 || !during.ContainsPopup(region))
                     throw new Exception($"Popup verification failed: inside={inside}, outside={outside}");
-                Write(snapshot.Restore(region)); Sync();
+                Write(snapshot.Restore(expanded)); Sync();
                 var afterRaw=Capture();
                 File.WriteAllText(Path.Combine(dir,"after.ansi"),afterRaw);
                 if (screenshots && i==0)
@@ -171,8 +183,9 @@ try
                 maxDiff=Math.Max(maxDiff,diff);
                 rawEqual &= beforeRaw==afterRaw;
                 var historyAfter=client.Read("all");
-                bool historyEqual=History(historyBefore,rows)==History(historyAfter,rows);
-                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"cell differences={diff}; cursor={before.Cursor==after.Cursor}; wrap={before.Wrap.SequenceEqual(after.Wrap)}; history={historyEqual}; raw={rawEqual}; during outside={outside}");
+                bool historyEqual=History(historyBefore,beforeRaw)==History(historyAfter,afterRaw);
+                if(id=="T16" && History(historyBefore,beforeRaw).Length==0)throw new Exception("Scrollback fixture empty");
+                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"requested={region}; expanded={expanded}; cell differences={diff}; cursor={before.Cursor==after.Cursor}; wrap={before.Wrap.SequenceEqual(after.Wrap)}; history={historyEqual}; raw={rawEqual}; during outside={outside}");
                 if(diff!=0 || before.Cursor!=after.Cursor || !before.Wrap.SequenceEqual(after.Wrap) || !historyEqual)
                     throw new Exception(File.ReadAllText(Path.Combine(dir,"diff.txt")));
             }
@@ -184,10 +197,84 @@ try
         catch(Exception e) { results.Add(new(id,"FAIL",e.Message)); }
         finally { Progress($"{id}: {results.LastOrDefault()?.Status}"); SaveEvidence(); }
     }
-    string History(string value,int height)
+    string History(string all,string screen)
     {
-        var lines=value.Split('\n');
-        return string.Join('\n',lines.Take(Math.Max(0,lines.Length-height)));
+        if(!all.EndsWith(screen,StringComparison.Ordinal))
+            throw new NotSupportedException("Cannot isolate live screen from all-text response");
+        return all[..^screen.Length];
+    }
+
+    // Validate the actual terminal state immediately before restoring; fail closed.
+    // The full expected screen includes popup, cursor, wrap markers and hyperlink data.
+    (string Screen,string All,(int Cols,int Rows) Size) State(Remote remote)
+        => (remote.Read(),remote.Read("all"),remote.Size());
+    bool TryRestore(Remote remote, (string Screen,string All,(int Cols,int Rows) Size) expected,
+        Screen snapshot,Region region,Action<string> emit)
+    {
+        try
+        {
+            if(snapshot.CursorAtRightEdge || State(remote)!=expected)return false;
+            emit(snapshot.Restore(region));
+            return true;
+        }
+        catch(Exception e) when(e is IOException or SocketException or NotSupportedException)
+        { return false; }
+    }
+
+    void Special(string id,Action<string> body)
+    {
+        CheckBudget();
+        var dir=Path.Combine(output,"scenarios",id);
+        Directory.CreateDirectory(dir);
+        Progress("START "+id);
+        try { body(dir); results.Add(new(id,"PASS",File.Exists(Path.Combine(dir,"diff.txt"))?File.ReadAllText(Path.Combine(dir,"diff.txt")):"Verified")); }
+        catch(NotSupportedException e){results.Add(new(id,"UNSUPPORTED",e.Message));}
+        catch(Exception e){results.Add(new(id,"FAIL",e.ToString()));}
+        finally{Progress($"{id}: {results.Last().Status}");SaveEvidence();}
+    }
+    void Assert(bool condition,string message){if(!condition)throw new Exception(message);}
+    void WaitFor(Func<bool> predicate,string message)
+    {
+        var sw=Stopwatch.StartNew();
+        while(sw.ElapsedMilliseconds<2500)
+        {
+            CheckBudget();
+            if(predicate())return;
+            Thread.Sleep(20);
+        }
+        throw new IOException(message);
+    }
+    void Popup(Region r)
+    {
+        var sb=new StringBuilder(E+"?7l"+E+"0m"+E+"97;45m");
+        for(int y=r.Y;y<r.Y+r.H;y++)sb.Append(Pos(y,r.X)).Append(new string('#',r.W));
+        Write(sb.Append(E+"0m"+E+"?7h"+Pos(0,0)).ToString());Sync();
+    }
+    void Invalidate(string id,Action change,Action? cleanup=null)
+    {
+        Special(id,dir=>
+        {
+            Reset(id);
+            var original=State(client);
+            var snapshot=Screen.Parse(original.Screen,cols,rows);
+            File.WriteAllText(Path.Combine(dir,"before.ansi"),original.Screen);
+            Popup(center);
+            var expected=State(client);
+            File.WriteAllText(Path.Combine(dir,"during.ansi"),expected.Screen);
+            Assert(Screen.Parse(expected.Screen,cols,rows).ContainsPopup(center),"Popup not drawn");
+            try
+            {
+                change();
+                var changed=State(client);
+                Assert(changed!=expected,"External mutation did not change observable state");
+                int writes=0;
+                Assert(!TryRestore(client,expected,snapshot,center,s=>{writes++;Write(s);Sync();}),"Stale snapshot was restored");
+                Assert(writes==0 && State(client)==changed,"Rejected restore changed terminal state");
+                File.WriteAllText(Path.Combine(dir,"after.ansi"),changed.Screen);
+                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Stale restore rejected; writes={writes}; post-mutation screen/history/size unchanged; size {expected.Size} -> {changed.Size}");
+            }
+            finally{cleanup?.Invoke();}
+        });
     }
     if (cols==80)
     {
@@ -206,8 +293,99 @@ try
         Test("T20",new(0,1,16,3));
         Test("T23",center);
         Test("T25",center);
-        foreach(var id in new[]{"T21","T22","T24","T26","T27","T28"})
-            results.Add(new(id,"SKIPPED","Not implemented in the initial probe; requires independent state/invalidation or graphics check"));
+        Invalidate("T21",()=>
+        {
+            client.Resize(cols-5,rows-2);
+            WaitFor(()=>client.Size()!=(cols,rows),"Real resize not observed");
+            Sync();
+        },()=>
+        {
+            client.Resize(cols,rows);
+            WaitFor(()=>client.Size()==(cols,rows),"Could not restore original viewport");
+            Sync();
+        });
+        Invalidate("T22",()=>
+        {
+            client.Scroll("start");
+            WaitFor(()=>!Screen.Parse(Capture(),cols,rows).ContainsPopup(center),"Scrollback viewport did not move");
+        },()=>{client.Scroll("end");Sync();});
+        Invalidate("T22b",()=>{Write(Pos(rows-1,0)+"\r\nNEW OUTPUT");Sync();});
+        Invalidate("T27",()=>{Write(Pos(center.Y,center.X)+"EXTERNAL");Sync();});
+        Invalidate("T23b",()=>{Write(E+"?1049h"+E+"2J"+E+"H"+"OTHER BUFFER");Sync();},()=>{Write(E+"?1049l");Sync();});
+
+        Special("T26",dir=>
+        {
+            Reset("T26");
+            var before=State(client);
+            var snapshot=Screen.Parse(before.Screen,cols,rows);
+            var missing=new Remote(socket+".missing",window);
+            // Real connection failure before drawing, and while a popup is active.
+            bool refused=false;
+            try{missing.Read();}catch(SocketException){refused=true;}
+            Assert(refused && State(client)==before,"Unavailable capture not safely refused");
+            Popup(center);
+            var expected=State(client);
+            int writes=0;
+            Assert(!TryRestore(missing,expected,snapshot,center,_=>writes++),"Unavailable restore accepted");
+            Assert(writes==0 && State(client)==expected,"Remote failure changed screen");
+            // Live server rejects a nonexistent target; never fall back to another window.
+            refused=false;
+            try{new Remote(socket,"2147483647").Read();}catch(IOException){refused=true;}
+            Assert(refused,"Live server did not reject invalid target");
+            Assert(TryRestore(client,expected,snapshot,center,s=>{Write(s);Sync();}),"Valid restore rejected");
+            Assert(State(client)==before,"Recovery did not restore original state");
+            File.WriteAllText(Path.Combine(dir,"diff.txt"),"Missing socket and live invalid-target response rejected; no writes; recovery verified");
+        });
+        Special("T28",dir=>
+        {
+            void Prepare()
+            {
+                Reset("T28");
+                Write(Pos(rows-1,cols-1)+"X");Sync();
+            }
+            Prepare();
+            var before=State(client);
+            Write("Z");Sync();
+            var control=State(client);
+            Assert(control.All!=before.All && control.Screen!=before.Screen,"Fixture did not change on next character");
+            Prepare();
+            var expected=State(client);
+            Assert(expected==before,"Pending-wrap control fixture differs");
+            var snapshot=Screen.Parse(expected.Screen,cols,rows);
+            Assert(snapshot.CursorAtRightEdge,"Fixture cursor not at right edge");
+            int writes=0;
+            Assert(!TryRestore(client,expected,snapshot,center,_=>writes++),"Ambiguous pending wrap accepted");
+            Assert(writes==0 && State(client)==expected,"Guard changed pending-wrap screen");
+            Write("Z");Sync();
+            Assert(State(client)==control,"Subsequent write differs from no-popup control");
+            File.WriteAllText(Path.Combine(dir,"before.ansi"),before.Screen);
+            File.WriteAllText(Path.Combine(dir,"after.ansi"),Capture());
+            File.WriteAllText(Path.Combine(dir,"diff.txt"),"Safe refusal at right edge; subsequent bottom-right autowrap matches control");
+        });
+        Special("T24",dir=>
+        {
+            if(!OperatingSystem.IsLinux())throw new NotSupportedException("Independent X11 screenshot comparison requires Linux");
+            Reset("T24");Write(E+"?25l");Sync();
+            ScreenShot(dir,"baseline");
+            // Draw a real Kitty RGB image on top of text, at the popup's position.
+            var rgb=new byte[16*16*3];
+            for(int i=0;i<rgb.Length;i+=3){rgb[i]=255;rgb[i+1]=20;rgb[i+2]=180;}
+            Write(Pos(center.Y,center.X)+"\u001b_Ga=T,f=24,s=16,v=16,c=8,r=4,i=42,q=2;"+Convert.ToBase64String(rgb)+"\u001b\\"+Pos(0,0));Sync();
+            try
+            {
+                ScreenShot(dir,"before");
+                Assert(PixelDifference(dir,"baseline","before")>0,"Graphics fixture not visible");
+                var before=State(client);
+                var snapshot=Screen.Parse(before.Screen,cols,rows);
+                Popup(center);Write(E+"?25l");Sync();ScreenShot(dir,"during");
+                Assert(PixelDifference(dir,"before","during")>0,"Popup not visibly different");
+                Write(snapshot.Restore(center));Sync();ScreenShot(dir,"after");
+                var diff=PixelDifference(dir,"before","after");
+                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Image before/after pixel differences={diff}");
+                Assert(diff==0,"Image or surrounding pixels changed after text restore");
+            }
+            finally{Write("\u001b_Ga=d,d=I,i=42,q=2;\u001b\\");Sync();}
+        });
     }
     else Test("T01",center);
     SaveEvidence();
@@ -217,27 +395,29 @@ try
     foreach(var transport in new[]{"socket","kitten"})
     {
         string Read() => transport=="socket"?client.Read():client.Cli();
-        int count=transport=="socket"?100:20;
+        int count=200; // 100 samples per popup size, for each transport
         Progress($"START benchmark {transport} ({count} samples)");
         for(int i=-3;i<count;i++)
         {
             CheckBudget();
             if(i%10==0) { Progress($"benchmark {transport} {i}/{count}"); SaveEvidence(); }
+            var cycle=Stopwatch.StartNew();
             var sw=Stopwatch.StartNew();
             var raw=Read(); var read=sw.Elapsed.TotalMilliseconds;
             var reference=client.Read();
             if(raw!=reference && raw!=reference+"\n") throw new IOException($"{transport} output differs from direct response");
-            sw.Restart(); var parsed=Screen.Parse(reference,cols,rows); var parse=sw.Elapsed.TotalMilliseconds;
+            sw.Restart(); var parsed=Screen.Parse(raw==reference?raw:raw[..^1],cols,rows); var parse=sw.Elapsed.TotalMilliseconds;
             var region=i%2==0?center:new Region(2,2,Math.Min(60,cols-2),Math.Min(14,rows-2));
             sw.Restart(); var restore=parsed.Restore(region); var extract=sw.Elapsed.TotalMilliseconds;
-            Write(Pos(region.Y,region.X)+E+"0m"+new string('#',region.W)); Sync();
+            Popup(region);
             sw.Restart(); Write(restore); Sync(); var apply=sw.Elapsed.TotalMilliseconds;
+            var elapsed=cycle.Elapsed.TotalMilliseconds;
             if(parsed.Difference(Screen.Parse(client.Read(),cols,rows),null)!=0)
                 throw new IOException("Benchmark restoration did not restore cells");
-            if(i>=0) perf.Add(new(transport,region.W,region.H,read,parse,extract,apply,read+parse+extract+apply,Encoding.UTF8.GetByteCount(raw),Encoding.UTF8.GetByteCount(restore)));
+            if(i>=0) perf.Add(new(transport,region.W,region.H,read,parse,extract,apply,elapsed,Encoding.UTF8.GetByteCount(raw),Encoding.UTF8.GetByteCount(restore)));
         }
     }
-    exit=results.Any(r=>r.Status=="ERROR" || (r.Id is not ("T17" or "T18" or "T19" or "T20" or "T23" or "T25") && r.Status is ("FAIL" or "UNSUPPORTED")))?1:0;
+    exit=results.Any(r=>r.Status=="ERROR" || (r.Id!="T24" && r.Status!="PASS"))?1:0;
 }
 catch(Exception e)
 {

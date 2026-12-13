@@ -2,12 +2,12 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-sealed record Cell(string Text,string Style,bool Continuation=false);
+sealed record Cell(string Text,string Style,bool Continuation=false,string Link="",bool Implicit=false);
 sealed class Screen
 {
     const string E="\u001b[";
     static readonly Regex CursorPattern=new(@"\x1b\[\?25[hl]\x1b\[\d+;\d+H(?:\x1b\[\?12[hl]|\x1b\[\d+ q)$");
-    static readonly Regex Token=new(@"\x1b\[[0-9;:]*m|\r|\n|\x1b|[^\x1b\r\n]+");
+    static readonly Regex Token=new(@"\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)|\r\n|\r|\n|\x1b|[^\x1b\r\n]+");
     public string Cursor {get;}
     public bool[] Wrap {get;}
     readonly Cell[,] cells;
@@ -19,14 +19,29 @@ sealed class Screen
         var body=raw[..match.Index];
         var cells=new Cell[rows,cols];
         var wrap=new bool[rows];
-        for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)cells[y,x]=new(" ","");
+        for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)cells[y,x]=new(" ","",Implicit:true);
         int row=0,col=0;
         var style=new SortedDictionary<int,string>();
+        string link="";
         foreach(Match token in Token.Matches(body))
         {
             var t=token.Value;
-            if(t=="\r"){if(row<rows)wrap[row]=true;continue;}
-            if(t=="\n"){row++;col=0;continue;}
+            // Kitty 0.49.2 emits CR after every physical row, LF only after a hard break.
+            if(t is "\r" or "\r\n" or "\n")
+            {
+                if(row>=rows)throw new NotSupportedException("More physical rows than expected");
+                // Last physical row has no following row from which to infer wrapping.
+                wrap[row]=t=="\r" && row<rows-1;
+                row++;col=0;style.Clear();continue;
+            }
+            if(t.StartsWith("\u001b]8;"))
+            {
+                var payload=t[4..(t.EndsWith('\a')?^1:^2)];
+                var sep=payload.IndexOf(';');
+                if(sep<0)throw new NotSupportedException("Malformed OSC 8 hyperlink");
+                link=sep==payload.Length-1?"":payload;
+                continue;
+            }
             if(t.StartsWith(E)){Sgr(t[2..^1],style);continue;}
             if(t=="\u001b")throw new NotSupportedException("Non-SGR escape (e.g. OSC hyperlink or sizing protocol)");
             foreach(var rune in t.EnumerateRunes())
@@ -46,8 +61,8 @@ sealed class Screen
                 int width=Width(rune.Value);
                 if(col+width>cols)throw new NotSupportedException("Serialized row exceeds viewport");
                 string attr=string.Join(';',style.Values);
-                cells[row,col++]=new(rune.ToString(),attr);
-                if(width==2)cells[row,col++]=new("",attr,true);
+                cells[row,col++]=new(rune.ToString(),attr,Link:link);
+                if(width==2)cells[row,col++]=new("",attr,true,link);
             }
         }
         return new(cells,match.Value,wrap);
@@ -81,6 +96,21 @@ sealed class Screen
             throw new NotSupportedException("Unsupported SGR: "+p);
         }
     }
+    public Region Expand(Region r)
+    {
+        int left=r.X,right=r.X+r.W;
+        bool changed;
+        do
+        {
+            changed=false;
+            for(int y=r.Y;y<r.Y+r.H;y++)
+            {
+                if(left>0 && cells[y,left].Continuation){left--;changed=true;}
+                if(right<cells.GetLength(1) && cells[y,right].Continuation){right++;changed=true;}
+            }
+        }while(changed);
+        return new(left,r.Y,right-left,r.H);
+    }
     public bool Safe(Region r)
     {
         for(int y=r.Y;y<r.Y+r.H;y++)
@@ -94,6 +124,8 @@ sealed class Screen
     {
         if(!Safe(r))throw new NotSupportedException("Wide character boundary");
         var s=new StringBuilder(E+"?7l");
+        const string closeLink="\u001b]8;;\u001b\\";
+        string activeLink="";
         for(int y=r.Y;y<r.Y+r.H;y++)
         {
             s.Append(E).Append(y+1).Append(';').Append(r.X+1).Append('H');
@@ -103,9 +135,24 @@ sealed class Screen
                 var c=cells[y,x];
                 if(c.Continuation)continue;
                 if(c.Style!=last){s.Append(E).Append("0m");if(c.Style!="")s.Append(E).Append(c.Style).Append('m');last=c.Style;}
-                s.Append(c.Text);
+                if(c.Link!=activeLink)
+                {
+                    s.Append(closeLink);
+                    if(c.Link!="")s.Append("\u001b]8;").Append(c.Link).Append("\u001b\\");
+                    activeLink=c.Link;
+                }
+                if(c.Implicit)
+                {
+                    int end=x+1;
+                    while(end<r.X+r.W && cells[y,end]==c)end++;
+                    s.Append(E).Append(end-x).Append('X'); // erase to implicit blank, not an explicit space
+                    x=end-1;
+                    if(end<r.X+r.W)s.Append(E).Append(y+1).Append(';').Append(end+1).Append('H');
+                }
+                else s.Append(c.Text);
             }
         }
+        if(activeLink!="")s.Append(closeLink);
         return s.Append(E+"0m"+E+"?7h").Append(Cursor).ToString();
     }
     public int Difference(Screen other,Region? r,bool outside=false)
@@ -118,6 +165,7 @@ sealed class Screen
         }
         return count;
     }
+    public bool CursorAtRightEdge => int.Parse(Regex.Match(Cursor,@"\x1b\[\d+;(\d+)H").Groups[1].Value)>=cells.GetLength(1);
     public bool ContainsPopup(Region r)
     {
         for(int y=r.Y;y<r.Y+r.H;y++)for(int x=r.X;x<r.X+r.W;x++)

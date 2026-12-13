@@ -27,9 +27,11 @@ sealed class Remote(string path,string window)
             if(!response.StartsWith(Prefix)||!response.EndsWith(End))throw new IOException("Unexpected remote framing");
             using var json=JsonDocument.Parse(response[Prefix.Length..^End.Length]);
             if(!json.RootElement.GetProperty("ok").GetBoolean())throw new IOException(json.RootElement.ToString());
-            return json.RootElement.GetProperty("data").GetString()!;
+            return json.RootElement.TryGetProperty("data",out var data) && data.ValueKind==JsonValueKind.String ? data.GetString()! : "";
         }
     }
+    public void Resize(int cols,int rows)=>Request("resize-os-window",new{match="id:"+window,action="resize",unit="cells",width=cols,height=rows,incremental=false});
+    public void Scroll(string where)=>Request("scroll-window",new{match="id:"+window,amount=new object?[]{where,null}});
     public string Read(string extent="screen")=>Request("get-text",new{match="id:"+window,extent,ansi=true,cursor=true,wrap_markers=true});
     public (int Cols,int Rows) Size()
     {
