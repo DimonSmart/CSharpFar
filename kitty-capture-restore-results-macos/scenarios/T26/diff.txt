@@ -1,0 +1,1 @@
+Missing socket and live invalid-target response rejected; no writes; recovery verified

@@ -1,0 +1,1 @@
+PASS: Kitty DSR width=1; parser width=1; split-wide-boundary-expanded=False; restore cell diff=0; writes=1

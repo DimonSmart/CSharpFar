@@ -1,0 +1,233 @@
+{
+  "source_commit": "4472a926399f0905353261ec94bf1b4f37f2958a",
+  "platform": "macOS 27.2.1, arm64, Apple M4 Pro",
+  "kitty": "0.49.2",
+  "dotnet_sdk": "10.0.400",
+  "runs": [
+    {
+      "viewport": "80x24",
+      "tests": [
+        {
+          "Id": "T01",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T02",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T03",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T04",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T05",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T06",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T07",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T08",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T09",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T10",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T11",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T12",
+          "Status": "PASS",
+          "Detail": "10 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T13",
+          "Status": "PASS",
+          "Detail": "100 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T14",
+          "Status": "PASS",
+          "Detail": "10 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T15",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T16",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T17",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T18",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T19",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T20",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T23",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T25",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        },
+        {
+          "Id": "T21",
+          "Status": "PASS",
+          "Detail": "Stale restore rejected; writes=0; post-mutation screen/history/size unchanged; size (80, 24) -> (75, 22); popup hash cells before environment cleanup=0; popup hash cells after environment cleanup=0; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content"
+        },
+        {
+          "Id": "T22",
+          "Status": "PASS",
+          "Detail": "Stale restore rejected; writes=0; post-mutation screen/history/size unchanged; size (80, 24) -> (80, 24); popup hash cells before environment cleanup=168; popup hash cells after environment cleanup=168; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content"
+        },
+        {
+          "Id": "T22b",
+          "Status": "PASS",
+          "Detail": "Stale restore rejected; writes=0; post-mutation screen/history/size unchanged; size (80, 24) -> (80, 24); popup hash cells before environment cleanup=168; popup hash cells after environment cleanup=168; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content"
+        },
+        {
+          "Id": "T27",
+          "Status": "PASS",
+          "Detail": "Stale restore rejected; writes=0; post-mutation screen/history/size unchanged; size (80, 24) -> (80, 24); popup hash cells before environment cleanup=160; popup hash cells after environment cleanup=160; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content"
+        },
+        {
+          "Id": "T23b",
+          "Status": "PASS",
+          "Detail": "Stale restore rejected; writes=0; post-mutation screen/history/size unchanged; size (80, 24) -> (80, 24); popup hash cells before environment cleanup=0; popup hash cells after environment cleanup=168; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content"
+        },
+        {
+          "Id": "T26",
+          "Status": "PASS",
+          "Detail": "Missing socket and live invalid-target response rejected; no writes; recovery verified"
+        },
+        {
+          "Id": "T28",
+          "Status": "PASS",
+          "Detail": "Safe refusal at right edge; subsequent bottom-right autowrap matches control"
+        },
+        {
+          "Id": "U-chinese-han",
+          "Status": "PASS",
+          "Detail": "Kitty DSR width=2; parser width=2; split-wide-boundary-expanded=True; restore cell diff=0; writes=1"
+        },
+        {
+          "Id": "U-japanese-kana",
+          "Status": "PASS",
+          "Detail": "Kitty DSR width=2; parser width=2; split-wide-boundary-expanded=True; restore cell diff=0; writes=1"
+        },
+        {
+          "Id": "U-emoji-variation-selector",
+          "Status": "UNSUPPORTED",
+          "Detail": "Safe parser refusal before drawing/restoring: Emoji variation selector can change display width"
+        },
+        {
+          "Id": "U-emoji-skin-tone",
+          "Status": "PASS",
+          "Detail": "Kitty DSR width=2; parser width=2; split-wide-boundary-expanded=True; restore cell diff=0; writes=1"
+        },
+        {
+          "Id": "U-emoji-zwj-family",
+          "Status": "UNSUPPORTED",
+          "Detail": "Safe parser refusal before drawing/restoring: Unsupported control/format character"
+        },
+        {
+          "Id": "U-emoji-flag",
+          "Status": "PASS",
+          "Detail": "Kitty DSR width=2; parser width=2; split-wide-boundary-expanded=True; restore cell diff=0; writes=1"
+        },
+        {
+          "Id": "U-ambiguous-width",
+          "Status": "PASS",
+          "Detail": "Kitty DSR width=1; parser width=1; split-wide-boundary-expanded=False; restore cell diff=0; writes=1"
+        },
+        {
+          "Id": "U-composed-grapheme",
+          "Status": "PASS",
+          "Detail": "Kitty DSR width=1; parser width=1; split-wide-boundary-expanded=False; restore cell diff=0; writes=1"
+        },
+        {
+          "Id": "U-wide-right-edge",
+          "Status": "PASS",
+          "Detail": "DSR=24,80; Kitty get-text cursor=24,81; pending-wrap=True; right-edge capture safely refused; writes=0; state unchanged"
+        },
+        {
+          "Id": "T24",
+          "Status": "FAIL",
+          "Detail": "Exception: At least one Kitty image layer remained above the text popup or changed during restore; see per-z results.; z=-1; visible before/during/after/removed=9964/6088/9964/0; popup pixels changed=52712; before/after pixel differences=0; text cells restored=0; image pixels hidden by popup=True; image removed=True z=0; visible before/during/after/removed=9964/9964/9964/0; popup pixels changed=48836; before/after pixel differences=0; text cells restored=0; image pixels hidden by popup=False; image removed=True z=1; visible before/during/after/removed=9964/9964/9964/0; popup pixels changed=48836; before/after pixel differences=0; text cells restored=0; image pixels hidden by popup=False; image removed=True get-text does not report Kitty graphics placements; detecting unrelated images in a popup rectangle requires image-layer tracking or visual inspection. "
+        },
+        {
+          "Id": "T30",
+          "Status": "PASS",
+          "Detail": "window: secondary=2; marker isolated; current target=1\ntab: secondary=3; marker isolated; current target=1\nExplicit `id:` matching isolated the test window across an additional window and tab.\n"
+        }
+      ]
+    },
+    {
+      "viewport": "120x40",
+      "tests": [
+        {
+          "Id": "T01",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        }
+      ]
+    },
+    {
+      "viewport": "200x60",
+      "tests": [
+        {
+          "Id": "T01",
+          "Status": "PASS",
+          "Detail": "1 cycle(s); cells=0; raw equality=True"
+        }
+      ]
+    }
+  ]
+}

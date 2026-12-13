@@ -1,0 +1,1 @@
+z=1; visible before/during/after/removed=9964/9964/9964/0; popup pixels changed=48836; before/after pixel differences=0; text cells restored=0; image pixels hidden by popup=False; image removed=True

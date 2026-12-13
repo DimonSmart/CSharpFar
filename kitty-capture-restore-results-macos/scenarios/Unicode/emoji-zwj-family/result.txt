@@ -1,0 +1,1 @@
+UNSUPPORTED: Safe parser refusal before drawing/restoring: Unsupported control/format character

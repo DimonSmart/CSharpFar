@@ -44,8 +44,10 @@ sealed class Screen
             }
             if(t.StartsWith(E)){Sgr(t[2..^1],style);continue;}
             if(t=="\u001b")throw new NotSupportedException("Non-SGR escape (e.g. OSC hyperlink or sizing protocol)");
-            foreach(var rune in t.EnumerateRunes())
+            var runes=t.EnumerateRunes().ToArray();
+            for(int i=0;i<runes.Length;i++)
             {
+                var rune=runes[i];
                 if(row>=rows)throw new NotSupportedException("More physical rows than expected");
                 var category=Rune.GetUnicodeCategory(rune);
                 if(category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark)
@@ -53,21 +55,50 @@ sealed class Screen
                     int prev=col-1;
                     if(prev>=0 && cells[row,prev].Continuation)prev--;
                     if(prev<0)throw new NotSupportedException("Combining character without base");
+                    if(rune.Value==0xFE0F && BaseRuneWidth(cells[row,prev].Text)!=2)
+                        throw new NotSupportedException("Emoji variation selector can change display width");
+                    cells[row,prev]=cells[row,prev] with {Text=cells[row,prev].Text+rune.ToString()};
+                    continue;
+                }
+                if(rune.Value is >=0x1F3FB and <=0x1F3FF)
+                {
+                    int prev=col-1;
+                    if(prev>=0 && cells[row,prev].Continuation)prev--;
+                    if(prev<0 || BaseRuneWidth(cells[row,prev].Text)!=2)
+                        throw new NotSupportedException("Emoji modifier without a known wide base");
                     cells[row,prev]=cells[row,prev] with {Text=cells[row,prev].Text+rune.ToString()};
                     continue;
                 }
                 if(category is UnicodeCategory.Control or UnicodeCategory.Format)
                     throw new NotSupportedException("Unsupported control/format character");
+                string attr=string.Join(';',style.Values);
+                if(IsRegionalIndicator(rune.Value) && i+1<runes.Length && IsRegionalIndicator(runes[i+1].Value))
+                {
+                    if(col+2>cols)throw new NotSupportedException("Regional-indicator pair exceeds viewport");
+                    string flag=rune.ToString()+runes[++i].ToString();
+                    cells[row,col++]=new(flag,attr,Link:link);
+                    cells[row,col++]=new("",attr,true,link);
+                    continue;
+                }
                 int width=Width(rune.Value);
                 if(col+width>cols)throw new NotSupportedException("Serialized row exceeds viewport");
-                string attr=string.Join(';',style.Values);
                 cells[row,col++]=new(rune.ToString(),attr,Link:link);
                 if(width==2)cells[row,col++]=new("",attr,true,link);
             }
         }
         return new(cells,match.Value,wrap);
     }
-    static int Width(int c)=>c is >=0x4e00 and <=0x9fff or >=0x1f300 and <=0x1faff?2:1;
+    static bool IsRegionalIndicator(int c)=>c is >=0x1F1E6 and <=0x1F1FF;
+    static int BaseRuneWidth(string text)
+    {
+        if(text.Length==0)return 0;
+        Rune.DecodeFromUtf16(text.AsSpan(),out Rune rune,out _);
+        return Width(rune.Value);
+    }
+    static int Width(int c)=>c!=0x303F && (c is >=0x1100 and <=0x115F or 0x2329 or 0x232A or
+        >=0x2E80 and <=0xA4CF or >=0xAC00 and <=0xD7A3 or >=0xF900 and <=0xFAFF or
+        >=0xFE10 and <=0xFE19 or >=0xFE30 and <=0xFE6F or >=0xFF00 and <=0xFF60 or
+        >=0xFFE0 and <=0xFFE6 or >=0x1F300 and <=0x1FAFF or >=0x20000 and <=0x3FFFD)?2:1;
     static void Sgr(string s,SortedDictionary<int,string> state)
     {
         var parts=s.Split(';');
@@ -166,6 +197,18 @@ sealed class Screen
         return count;
     }
     public bool CursorAtRightEdge => int.Parse(Regex.Match(Cursor,@"\x1b\[\d+;(\d+)H").Groups[1].Value)>=cells.GetLength(1);
+    public int FindFirstTextColumn(int row,string text)
+    {
+        for(int x=0;x<cells.GetLength(1);x++)if(cells[row,x].Text==text)return x;
+        return -1;
+    }
+    public int CountText(string text)
+    {
+        int count=0;
+        for(int y=0;y<cells.GetLength(0);y++)for(int x=0;x<cells.GetLength(1);x++)
+            if(!cells[y,x].Continuation && cells[y,x].Text==text)count++;
+        return count;
+    }
     public bool ContainsPopup(Region r)
     {
         for(int y=r.Y;y<r.Y+r.H;y++)for(int x=r.X;x<r.X+r.W;x++)

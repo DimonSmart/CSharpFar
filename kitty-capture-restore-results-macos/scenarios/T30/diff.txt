@@ -1,0 +1,3 @@
+window: secondary=2; marker isolated; current target=1
+tab: secondary=3; marker isolated; current target=1
+Explicit `id:` matching isolated the test window across an additional window and tab.

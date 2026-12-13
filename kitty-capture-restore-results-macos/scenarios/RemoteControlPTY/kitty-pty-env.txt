@@ -1,0 +1,3 @@
+KITTY_WINDOW_ID=1
+KITTY_LISTEN_ON=<unset>
+TERM=xterm-kitty

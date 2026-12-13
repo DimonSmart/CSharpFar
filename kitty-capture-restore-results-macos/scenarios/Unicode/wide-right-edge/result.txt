@@ -1,0 +1,1 @@
+PASS: DSR=24,80; Kitty get-text cursor=24,81; pending-wrap=True; right-edge capture safely refused; writes=0; state unchanged

@@ -1,0 +1,1 @@
+Safe refusal at right edge; subsequent bottom-right autowrap matches control

@@ -1,0 +1,1 @@
+Stale restore rejected; writes=0; post-mutation screen/history/size unchanged; size (80, 24) -> (80, 24); popup hash cells before environment cleanup=0; popup hash cells after environment cleanup=168; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content

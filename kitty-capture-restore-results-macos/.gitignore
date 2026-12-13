@@ -1,0 +1,7 @@
+# Keep the requested full run bundle locally; commit the compact aggregate and text evidence.
+80x24/
+120x40/
+200x60/
+screenshots/*.png
+pty-remote-control/
+*.ansi

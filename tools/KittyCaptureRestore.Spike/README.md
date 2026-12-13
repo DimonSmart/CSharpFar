@@ -1,4 +1,4 @@
-# Kitty Capture/Restore feasibility spike — stage 1
+# Kitty Capture/Restore feasibility spike
 
 Isolated .NET 10 probe: no dependency on CSharpFar and no application renderer changes.
 Real Kitty 0.49.2; synthetic screen; targeted Remote Control; restore via PTY stdout.
@@ -8,8 +8,15 @@ Run locally on Linux with Kitty, kitten, .NET 10, ImageMagick, DejaVu Sans Mono 
 dotnet build tools/KittyCaptureRestore.Spike -c Release
 xvfb-run -a -s '-screen 0 3200x1800x24' bash tools/KittyCaptureRestore.Spike/run.sh "$PWD/kitty-results"
 ```
-On macOS use the same shell script without Xvfb from a GUI session; graphics screenshot
-evidence is Linux-only. No user config changes. The script uses a private socket.
+On macOS use the same shell script without Xvfb from a GUI session:
+```sh
+HUSKY=0 dotnet build tools/KittyCaptureRestore.Spike -c Release
+bash tools/KittyCaptureRestore.Spike/run.sh "$PWD/kitty-capture-restore-results-macos"
+```
+The macOS runner uses `--config NONE`, Menlo 11 pt, a temporary private socket,
+and `allow_remote_control=socket-only`. Kitty's screenshot Remote Control command
+writes PNGs directly to the private results directory with a no-response request;
+no Screen Recording permission is requested. No user config changes.
 
 Stage 1: parse physical rows (CR, CRLF), OSC 8, expand wide boundaries; preserve
 implicit blanks via ECH where possible. T21 real resize, T22 actual scrollback
@@ -36,6 +43,17 @@ The current production SnapshotCell uses char and ConsoleColor; lossless RGB and
 graphemes need an extended representation. Do not enable Remote Control globally.
 The push trigger is confined to the experimental branch and paths.
 
-T24 uses Kitty graphics acknowledgement and the exact X11 window ID. It verifies
-fixture-colored pixels independently, checks image visibility during the popup,
-and distinguishes a failed fixture (ERROR) from a graphics limitation (FAIL).
+T24 uses Kitty graphics acknowledgement and the exact target window (the native
+X11 ID on Linux and a window ID match for Kitty's Remote Control screenshot on
+macOS). It verifies fixture-colored pixels independently, checks image visibility
+during the popup, and distinguishes a failed fixture (ERROR) from a graphics
+limitation (FAIL).
+
+Stage 2 was run on macOS 27.2.1 / arm64 / Apple M4 Pro with Kitty 0.49.2 and
+.NET SDK 10.0.400. It exercises 80×24, 120×40, and 200×60. The T24 macOS screenshots
+confirm that z=-1 graphics are under text, while z=0 and z=1 graphics remain visible
+over the popup. The text restore itself is pixel-identical before/after for all three
+layers. See `macos-report.md` for the decision, architecture findings, performance
+comparison, and Stage 3 constraints. Machine-local detail is written to the ignored
+`kitty-capture-restore-results-macos/` directory; screenshots and raw output are not
+committed as a bulk test fixture.

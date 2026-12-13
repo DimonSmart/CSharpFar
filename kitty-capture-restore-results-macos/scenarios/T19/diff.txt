@@ -1,0 +1,1 @@
+requested=Region { X = 9, Y = 4, W = 24, H = 7 }; expanded=Region { X = 8, Y = 4, W = 26, H = 7 }; cell differences=0; cursor=True; wrap=True; history=True; raw=True; during outside=0

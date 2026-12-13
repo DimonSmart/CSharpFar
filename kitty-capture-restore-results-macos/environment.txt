@@ -1,0 +1,64 @@
+kernel=Darwin 27.2.0 arm64
+architecture=arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+      Model Name: MacBook Pro
+      Chip: Apple M4 Pro
+      Total Number of Cores: 14 (10 Performance and 4 Efficiency)
+      Memory: 48 GB
+      Chipset Model: Apple M4 Pro
+      Total Number of Cores: 20
+display[0]=logical:1728x1117; scale:2.0; pixels:3456x2234
+kitty_path=/opt/homebrew/bin/kitty
+kitten_path=/opt/homebrew/bin/kitten
+font=Menlo; size=11pt
+kitty 0.49.2 created by Kovid Goyal
+kitten 0.49.2 created by Kovid Goyal
+.NET SDK:
+ Version:           10.0.400
+ Commit:            14fbf8d527
+ Workload version:  10.0.403
+ MSBuild version:   18.9.6+14fbf8d52
+
+Runtime Environment:
+ OS Name:     Mac OS X
+ OS Version:  27.2
+ OS Platform: Darwin
+ RID:         osx-arm64
+ Base Path:   /usr/local/share/dotnet/sdk/10.0.400/
+
+.NET workloads installed:
+There are no installed workloads to display.
+Configured to use workload sets when installing new manifests.
+
+Host:
+  Version:      10.0.11
+  Architecture: arm64
+  Commit:       e2f47b0110
+
+.NET SDKs installed:
+  9.0.317 [/usr/local/share/dotnet/sdk]
+  10.0.400 [/usr/local/share/dotnet/sdk]
+
+.NET runtimes installed:
+  Microsoft.AspNetCore.App 9.0.19 [/usr/local/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.AspNetCore.App 10.0.11 [/usr/local/share/dotnet/shared/Microsoft.AspNetCore.App]
+  Microsoft.NETCore.App 8.0.32 [/usr/local/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 9.0.19 [/usr/local/share/dotnet/shared/Microsoft.NETCore.App]
+  Microsoft.NETCore.App 10.0.11 [/usr/local/share/dotnet/shared/Microsoft.NETCore.App]
+
+Other architectures found:
+  None
+
+Environment variables:
+  Not set
+
+global.json file:
+  Not found
+
+Learn more:
+  https://aka.ms/dotnet/info
+
+Download .NET:
+  https://aka.ms/dotnet/download

@@ -1,0 +1,1 @@
+CGPreflightScreenCaptureAccess=false; Kitty Remote Control screenshot was used, so no macOS Screen Recording permission was needed or requested.

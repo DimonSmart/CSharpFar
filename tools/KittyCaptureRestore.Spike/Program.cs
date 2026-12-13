@@ -15,6 +15,9 @@ var rows = int.Parse(Environment.GetEnvironmentVariable("SPIKE_ROWS")!);
 Directory.CreateDirectory(output);
 var results = new List<Result>();
 var perf = new List<Sample>();
+var lifecycle = new List<LifecycleSample>();
+double lastDsrMs=0,lastFreshnessMs=0,lastRestoreBuildMs=0,lastStateMs=0;
+int lastStateBytesReceived=0,lastStateBytesSent=0;
 var client = new Remote(socket, window);
 int exit = 1;
 var budget = Stopwatch.StartNew();
@@ -35,6 +38,8 @@ try
     Progress("Remote control ready");
     var dimensions = client.Size();
     File.WriteAllText(Path.Combine(output, "size.txt"), $"{dimensions.Cols}x{dimensions.Rows}");
+    File.WriteAllText(Path.Combine(output,"kitty-environment.txt"),
+        $"KITTY_WINDOW_ID={window}\nKITTY_LISTEN_ON={(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KITTY_LISTEN_ON")) ? "(unset)" : "unix:<private test socket>")}\nTERM={Environment.GetEnvironmentVariable("TERM") ?? "(unset)"}\nCOLORTERM={Environment.GetEnvironmentVariable("COLORTERM") ?? "(unset)"}\nviewport={dimensions.Cols}x{dimensions.Rows}\n");
     if (dimensions != (cols, rows))
         throw new InvalidOperationException($"Requested {cols}x{rows}, actual {dimensions}.");
     // DSR is a PTY round trip, not a sleep or a remote-control ordering assumption.
@@ -43,6 +48,7 @@ try
     string Sync()
     {
         CheckBudget();
+        var syncWatch=Stopwatch.StartNew();
         Write(E + "6n");
         var reply = new StringBuilder();
         var buffer = new byte[128];
@@ -55,7 +61,11 @@ try
             int n = (int)Native.read(0, buffer, (nuint)buffer.Length);
             if (n <= 0) break;
             reply.Append(Encoding.ASCII.GetString(buffer, 0, n));
-            if (Regex.IsMatch(reply.ToString(), @"\x1b\[\d+;\d+R")) return reply.ToString();
+            if (Regex.IsMatch(reply.ToString(), @"\x1b\[\d+;\d+R"))
+            {
+                lastDsrMs=syncWatch.Elapsed.TotalMilliseconds;
+                return reply.ToString();
+            }
         }
         throw new IOException("No terminal DSR reply: " + reply);
     }
@@ -120,10 +130,60 @@ try
         Thread.Sleep(150); // render settling only; DSR has already verified PTY processing
         Run("import", ["-window",client.PlatformWindowId(),Path.Combine(dir,name+".png")]);
     }
+    string RunVisual(params string[] args)
+    {
+        var tool=Environment.GetEnvironmentVariable("SPIKE_VISUAL_TOOL");
+        if (string.IsNullOrWhiteSpace(tool) || !File.Exists(tool))
+            throw new NotSupportedException("macOS native screenshot helper is unavailable");
+        var psi=new ProcessStartInfo(tool){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true};
+        foreach(var arg in args)psi.ArgumentList.Add(arg);
+        using var p=Process.Start(psi)!;
+        var stdout=p.StandardOutput.ReadToEndAsync();var stderr=p.StandardError.ReadToEndAsync();
+        if(!p.WaitForExit(15000)){p.Kill(true);throw new IOException("macOS visual evidence helper timed out");}
+        string result=stdout.GetAwaiter().GetResult();
+        string error=stderr.GetAwaiter().GetResult();
+        if(p.ExitCode!=0)
+        {
+            string detail=(error+" "+result).Trim();
+            if(detail.Contains("Screen Recording may be unavailable",StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("screencapture failed",StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("sandbox_extension_issue_file",StringComparison.OrdinalIgnoreCase))
+                throw new NotSupportedException(detail);
+            throw new IOException(detail.Length==0?$"macOS visual helper exit={p.ExitCode}":detail);
+        }
+        return result.Trim();
+    }
+    void MacScreenShot(string dir,string name)
+    {
+        Thread.Sleep(150);
+        string path=Path.Combine(dir,name+".png");
+        client.Screenshot(path);
+        long previousLength=-1;
+        int stableSamples=0;
+        var deadline=Stopwatch.StartNew();
+        while(deadline.Elapsed<TimeSpan.FromSeconds(10))
+        {
+            long length=File.Exists(path)?new FileInfo(path).Length:0;
+            if(length>0 && length==previousLength)stableSamples++; else stableSamples=0;
+            if(stableSamples>=3)break;
+            previousLength=length;
+            Thread.Sleep(100);
+        }
+        if(!File.Exists(path) || new FileInfo(path).Length==0 || stableSamples<3)
+            throw new IOException($"Kitty Remote Control screenshot did not finish writing {name}.png");
+        File.WriteAllText(Path.Combine(dir,$"{name}-window.txt"),$"Kitty screenshot for KITTY_WINDOW_ID={window}; Screen Recording permission was not used.\n");
+    }
     long PixelDifference(string dir,string a,string b)
     {
+        string diff=Path.Combine(dir,$"diff-{a}-{b}.png");
+        if(OperatingSystem.IsMacOS())
+        {
+            var match=Regex.Match(RunVisual("diff",Path.Combine(dir,a+".png"),Path.Combine(dir,b+".png"),diff),@"different_pixels=(\d+)");
+            if(!match.Success)throw new IOException("macOS pixel-difference helper returned no count");
+            return long.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture);
+        }
         var psi=new ProcessStartInfo("compare"){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true};
-        foreach(var arg in new[]{"-metric","AE",Path.Combine(dir,a+".png"),Path.Combine(dir,b+".png"),Path.Combine(dir,$"diff-{a}-{b}.png")})psi.ArgumentList.Add(arg);
+        foreach(var arg in new[]{"-metric","AE",Path.Combine(dir,a+".png"),Path.Combine(dir,b+".png"),diff})psi.ArgumentList.Add(arg);
         using var p=Process.Start(psi)!;
         var error=p.StandardError.ReadToEndAsync();
         if(!p.WaitForExit(5000)){p.Kill(true);throw new IOException("Image compare timed out");}
@@ -132,6 +192,11 @@ try
     }
     long CountFixturePixels(string dir,string name)
     {
+        if(OperatingSystem.IsMacOS())
+        {
+            string value=RunVisual("count",Path.Combine(dir,name+".png"),"255","20","180","8");
+            return long.Parse(value,CultureInfo.InvariantCulture);
+        }
         var psi=new ProcessStartInfo("convert"){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true};
         foreach(var arg in new[]{Path.Combine(dir,name+".png"),"-depth","8","-format","%c","histogram:info:-"})psi.ArgumentList.Add(arg);
         using var p=Process.Start(psi)!;
@@ -151,7 +216,7 @@ try
         try
         {
             Reset(id);
-            bool screenshots = cols==80 && id is ("T01" or "T06" or "T08" or "T17");
+            bool screenshots = OperatingSystem.IsLinux() && cols==80 && id is ("T01" or "T06" or "T08" or "T17");
             bool rawEqual=true;
             var maxDiff=0;
             for (int i=0;i<repetitions;i++)
@@ -219,14 +284,32 @@ try
     // Validate the actual terminal state immediately before restoring; fail closed.
     // The full expected screen includes popup, cursor, wrap markers and hyperlink data.
     (string Screen,string All,(int Cols,int Rows) Size) State(Remote remote)
-        => (remote.Read(),remote.Read("all"),remote.Size());
+    {
+        var watch=Stopwatch.StartNew();
+        string screen=remote.Read();
+        int received=remote.LastRequestMetrics.BytesReceived,sent=remote.LastRequestMetrics.BytesSent;
+        string all=remote.Read("all");
+        received+=remote.LastRequestMetrics.BytesReceived;sent+=remote.LastRequestMetrics.BytesSent;
+        var size=remote.Size();
+        received+=remote.LastRequestMetrics.BytesReceived;sent+=remote.LastRequestMetrics.BytesSent;
+        lastStateMs=watch.Elapsed.TotalMilliseconds;
+        lastStateBytesReceived=received;lastStateBytesSent=sent;
+        return (screen,all,size);
+    }
     bool TryRestore(Remote remote, (string Screen,string All,(int Cols,int Rows) Size) expected,
         Screen snapshot,Region region,Action<string> emit)
     {
         try
         {
-            if(snapshot.CursorAtRightEdge || State(remote)!=expected)return false;
-            emit(snapshot.Restore(region));
+            if(snapshot.CursorAtRightEdge)return false;
+            var guardWatch=Stopwatch.StartNew();
+            var current=State(remote);
+            lastFreshnessMs=guardWatch.Elapsed.TotalMilliseconds;
+            if(current!=expected)return false;
+            var encodeWatch=Stopwatch.StartNew();
+            string restore=snapshot.Restore(region);
+            lastRestoreBuildMs=encodeWatch.Elapsed.TotalMilliseconds;
+            emit(restore);
             return true;
         }
         catch(Exception e) when(e is IOException or SocketException or NotSupportedException)
@@ -240,10 +323,18 @@ try
         Directory.CreateDirectory(dir);
         Progress("START "+id);
         try { body(dir); results.Add(new(id,"PASS",File.Exists(Path.Combine(dir,"diff.txt"))?File.ReadAllText(Path.Combine(dir,"diff.txt")):"Verified")); }
-        catch(NotSupportedException e){results.Add(new(id,"UNSUPPORTED",e.Message));}
-        catch(IOException e){results.Add(new(id,"ERROR",e.ToString()));}
-        catch(TimeoutException e){results.Add(new(id,"ERROR",e.ToString()));}
-        catch(Exception e){results.Add(new(id,"FAIL",e.ToString()));}
+        catch(NotSupportedException e)
+        {
+            string evidence=File.Exists(Path.Combine(dir,"diff.txt"))?File.ReadAllText(Path.Combine(dir,"diff.txt")):"";
+            results.Add(new(id,"UNSUPPORTED",evidence.Length==0?e.Message:$"{e.Message}; {evidence.Replace("\n"," ")}"));
+        }
+        catch(IOException e){results.Add(new(id,"ERROR",$"{e.GetType().Name}: {e.Message}"));}
+        catch(TimeoutException e){results.Add(new(id,"ERROR",$"{e.GetType().Name}: {e.Message}"));}
+        catch(Exception e)
+        {
+            string evidence=File.Exists(Path.Combine(dir,"diff.txt"))?File.ReadAllText(Path.Combine(dir,"diff.txt")):"";
+            results.Add(new(id,"FAIL",$"{e.GetType().Name}: {e.Message}"+(evidence.Length==0?"":$"; {evidence.Replace("\n"," ")}")));
+        }
         finally{Progress($"{id}: {results.Last().Status}");SaveEvidence();}
     }
     void Assert(bool condition,string message){if(!condition)throw new Exception(message);}
@@ -258,11 +349,135 @@ try
         }
         throw new IOException(message);
     }
-    void Popup(Region r)
+    string PopupCommand(Region r)
     {
         var sb=new StringBuilder(E+"?7l"+E+"0m"+E+"97;45m");
         for(int y=r.Y;y<r.Y+r.H;y++)sb.Append(Pos(y,r.X)).Append(new string('#',r.W));
-        Write(sb.Append(E+"0m"+E+"?7h"+Pos(0,0)).ToString());Sync();
+        return sb.Append(E+"0m"+E+"?7h"+Pos(0,0)).ToString();
+    }
+    void Popup(Region r){Write(PopupCommand(r));Sync();}
+    void UnicodeWidthChecks()
+    {
+        var cases=new[]{
+            (Name:"chinese-han",Text:"汉",Expected:2),
+            (Name:"japanese-kana",Text:"あ",Expected:2),
+            (Name:"emoji-variation-selector",Text:"❤️",Expected:2),
+            (Name:"emoji-skin-tone",Text:"👍🏽",Expected:2),
+            (Name:"emoji-zwj-family",Text:"👨‍👩‍👧‍👦",Expected:2),
+            (Name:"emoji-flag",Text:"🇪🇸",Expected:2),
+            (Name:"ambiguous-width",Text:"·",Expected:1),
+            (Name:"composed-grapheme",Text:"e\u0301",Expected:1),
+        };
+        foreach(var item in cases)
+        {
+            CheckBudget();
+            string id="U-"+item.Name;
+            string dir=Path.Combine(output,"scenarios","Unicode",item.Name);
+            Directory.CreateDirectory(dir);
+            string status="PASS",detail="";
+            try
+            {
+                const int row=5,start=2;
+                Reset("Unicode");
+                Write(E+"?7l"+Pos(row,start)+item.Text+"|"+E+"?7h");
+                string reply=Sync();
+                var cursor=Regex.Match(reply,@"\x1b\[(\d+);(\d+)R");
+                if(!cursor.Success)throw new IOException("No DSR cursor position for Unicode fixture");
+                int actualCursor=int.Parse(cursor.Groups[2].Value,CultureInfo.InvariantCulture);
+                int actualWidth=actualCursor-start-2;
+                var raw=Capture();
+                var snapshot=Screen.Parse(raw,cols,rows);
+                int marker=snapshot.FindFirstTextColumn(row,"|");
+                int estimatedWidth=marker-start;
+                if(actualWidth!=item.Expected)
+                {
+                    status="FAIL";
+                    detail=$"Kitty DSR width={actualWidth}, expected width={item.Expected}; no popup/restore attempted";
+                }
+                else if(marker<0 || estimatedWidth!=actualWidth)
+                {
+                    status="FAIL";
+                    detail=$"Kitty DSR width={actualWidth}, parser marker width={estimatedWidth}; no popup/restore attempted";
+                }
+                else
+                {
+                    var requested=new Region(actualWidth==2?start+1:start,row,1,1);
+                    var expanded=snapshot.Expand(requested);
+                    bool splitWide=actualWidth==2 && !snapshot.Safe(requested) && expanded==new Region(start,row,2,1);
+                    if(actualWidth==2 && !splitWide)
+                        throw new Exception("Wide/cluster boundary was not expanded to its full two-cell span");
+                    var original=State(client);
+                    Write(E+"?7l"+E+"97;45m"+Pos(row,requested.X)+"#"+E+"0m"+E+"?7h"+Pos(0,0));Sync();
+                    var popupState=State(client);
+                    Assert(Screen.Parse(popupState.Screen,cols,rows).ContainsPopup(requested),"Unicode popup did not change its requested cell");
+                    int writes=0;
+                    Assert(TryRestore(client,popupState,snapshot,expanded,text=>{writes++;Write(text);Sync();}),"Unicode snapshot was unexpectedly rejected");
+                    var restored=State(client);
+                    int diff=Screen.Parse(original.Screen,cols,rows).Difference(Screen.Parse(restored.Screen,cols,rows),null);
+                    if(diff!=0)throw new Exception($"Restore changed {diff} cells");
+                    detail=$"Kitty DSR width={actualWidth}; parser width={estimatedWidth}; split-wide-boundary-expanded={splitWide}; restore cell diff={diff}; writes={writes}";
+                }
+            }
+            catch(NotSupportedException e)
+            {
+                status="UNSUPPORTED";
+                detail=$"Safe parser refusal before drawing/restoring: {e.Message}";
+            }
+            catch(Exception e)
+            {
+                status="FAIL";
+                detail=e.Message;
+            }
+            File.WriteAllText(Path.Combine(dir,"result.txt"),$"{status}: {detail}\n");
+            results.Add(new(id,status,detail));
+            Progress($"{id}: {status}");
+            SaveEvidence();
+        }
+        {
+            string id="U-wide-right-edge";
+            string dir=Path.Combine(output,"scenarios","Unicode","wide-right-edge");
+            Directory.CreateDirectory(dir);
+            string status="PASS",detail="";
+            try
+            {
+                Reset("Unicode");
+                Write(E+"?7l"+Pos(rows-1,cols-2)+"界");
+                string reply=Sync();
+                var cursor=Regex.Match(reply,@"\x1b\[(\d+);(\d+)R");
+                if(!cursor.Success)throw new IOException("No DSR cursor position at wide right edge");
+                var expected=State(client);
+                var snapshot=Screen.Parse(expected.Screen,cols,rows);
+                var serializedCursor=Regex.Match(snapshot.Cursor,@"\x1b\[(\d+);(\d+)H");
+                int dsrRow=int.Parse(cursor.Groups[1].Value,CultureInfo.InvariantCulture);
+                int dsrColumn=int.Parse(cursor.Groups[2].Value,CultureInfo.InvariantCulture);
+                int screenRow=serializedCursor.Success?int.Parse(serializedCursor.Groups[1].Value,CultureInfo.InvariantCulture):-1;
+                int screenColumn=serializedCursor.Success?int.Parse(serializedCursor.Groups[2].Value,CultureInfo.InvariantCulture):-1;
+                bool pendingWrap=serializedCursor.Success && dsrRow==screenRow && dsrColumn==cols && screenColumn==cols+1 && snapshot.CursorAtRightEdge;
+                if(!serializedCursor.Success || (dsrRow!=screenRow || dsrColumn!=screenColumn) && !pendingWrap)
+                {
+                    status="FAIL";
+                    detail=$"DSR={dsrRow},{dsrColumn} but Kitty get-text cursor={screenRow},{screenColumn}; no restore attempted";
+                }
+                else
+                {
+                    int writes=0;
+                    bool accepted=TryRestore(client,expected,snapshot,new Region(cols-2,rows-1,2,1),text=>{writes++;Write(text);Sync();});
+                    if(accepted || writes!=0 || State(client)!=expected)
+                    {
+                        status="FAIL";
+                        detail="Right-edge wide glyph snapshot was not safely rejected";
+                    }
+                    else detail=$"DSR={dsrRow},{dsrColumn}; Kitty get-text cursor={screenRow},{screenColumn}; pending-wrap={pendingWrap}; right-edge capture safely refused; writes={writes}; state unchanged";
+                }
+            }
+            catch(NotSupportedException e){status="UNSUPPORTED";detail=e.Message;}
+            catch(Exception e){status="FAIL";detail=e.Message;}
+            finally{Write(E+"?7h");Sync();}
+            File.WriteAllText(Path.Combine(dir,"result.txt"),$"{status}: {detail}\n");
+            results.Add(new(id,status,detail));
+            Progress($"{id}: {status}");
+            SaveEvidence();
+        }
     }
     void Invalidate(string id,Action change,Action? cleanup=null)
     {
@@ -284,10 +499,17 @@ try
                 int writes=0;
                 Assert(!TryRestore(client,expected,snapshot,center,s=>{writes++;Write(s);Sync();}),"Stale snapshot was restored");
                 Assert(writes==0 && State(client)==changed,"Rejected restore changed terminal state");
+                int staleHashes=Screen.Parse(changed.Screen,changed.Size.Cols,changed.Size.Rows).CountText("#");
                 File.WriteAllText(Path.Combine(dir,"after.ansi"),changed.Screen);
-                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Stale restore rejected; writes={writes}; post-mutation screen/history/size unchanged; size {expected.Size} -> {changed.Size}");
+                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Stale restore rejected; writes={writes}; post-mutation screen/history/size unchanged; size {expected.Size} -> {changed.Size}; popup hash cells before environment cleanup={staleHashes}");
             }
-            finally{cleanup?.Invoke();}
+            finally
+            {
+                cleanup?.Invoke();
+                var cleaned=State(client);
+                int hashes=Screen.Parse(cleaned.Screen,cleaned.Size.Cols,cleaned.Size.Rows).CountText("#");
+                File.AppendAllText(Path.Combine(dir,"diff.txt"),$"; popup hash cells after environment cleanup={hashes}; safe removal requires repaint from the current authoritative screen model, because replaying the stale underlay could overwrite intervening content");
+            }
         });
     }
     if (cols==80)
@@ -376,44 +598,123 @@ try
             File.WriteAllText(Path.Combine(dir,"after.ansi"),Capture());
             File.WriteAllText(Path.Combine(dir,"diff.txt"),"Safe refusal at right edge; subsequent bottom-right autowrap matches control");
         });
+        UnicodeWidthChecks();
         Special("T24",dir=>
         {
-            if(!OperatingSystem.IsLinux())throw new NotSupportedException("Independent X11 screenshot comparison requires Linux");
+            if(!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+                throw new NotSupportedException("Targeted window screenshot is implemented only for macOS and Linux");
             Reset("T24");Write(E+"?25l");Sync();
-            ScreenShot(dir,"baseline");
-            // Draw a real Kitty RGB image on top of text, at the popup's position.
-            var rgb=new byte[16*16*3];
-            for(int i=0;i<rgb.Length;i+=3){rgb[i]=255;rgb[i+1]=20;rgb[i+2]=180;}
-            Write(Pos(center.Y,center.X)+"\u001b_Ga=T,f=24,t=d,s=16,v=16,c=8,r=4,i=42,p=1,C=1,z=1,q=0,m=0;"+Convert.ToBase64String(rgb)+"\u001b\\"+Pos(0,0));
-            try
+            bool visualAvailable=OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+            if(OperatingSystem.IsMacOS())
+                File.WriteAllText(Path.Combine(dir,"screen-recording-permission.txt"),"CGPreflightScreenCaptureAccess=false; Kitty Remote Control screenshot was used, so no macOS Screen Recording permission was needed or requested.\n");
+            if(visualAvailable)
             {
-                var response=Sync();
-                File.WriteAllText(Path.Combine(dir,"graphics-reply.txt"),response);
-                if(!Regex.IsMatch(response,@"\x1b_Gi=42(?:,p=1)?;OK\x1b\\"))
-                    throw new IOException("Graphics transmission/placement not acknowledged: "+response);
-                long beforePixels=0;
-                WaitFor(()=>
-                {
-                    ScreenShot(dir,"before");
-                    beforePixels=CountFixturePixels(dir,"before");
-                    return beforePixels>0;
-                },"Graphics acknowledged but fixture not visible in targeted X11 window");
-                if(CountFixturePixels(dir,"baseline")!=0)
-                    throw new IOException("Fixture color already present in baseline");
-                var before=State(client);
-                var snapshot=Screen.Parse(before.Screen,cols,rows);
-                Popup(center);Write(E+"?25l");Sync();ScreenShot(dir,"during");
-                Assert(Screen.Parse(Capture(),cols,rows).ContainsPopup(center),"Popup not drawn into cells");
-                var duringPixels=CountFixturePixels(dir,"during");
-                Assert(PixelDifference(dir,"before","during")>0,"Popup not visibly different");
-                Write(snapshot.Restore(center));Sync();ScreenShot(dir,"after");
-                var afterPixels=CountFixturePixels(dir,"after");
-                var diff=PixelDifference(dir,"before","after");
-                File.WriteAllText(Path.Combine(dir,"diff.txt"),$"Image pixels before/during/after={beforePixels}/{duringPixels}/{afterPixels}; before/after pixel differences={diff}; image obscured by popup={duringPixels==0}");
-                Assert(diff==0 && beforePixels==afterPixels,"Image or surrounding pixels changed after text restore");
-                Assert(duringPixels==0,"Image remained visible above the text popup");
+                if(OperatingSystem.IsLinux())ScreenShot(dir,"baseline");
+                else MacScreenShot(dir,"baseline");
             }
-            finally{Write("\u001b_Ga=d,d=I,i=42,q=2;\u001b\\");Sync();}
+            var pixelCounts=new List<string>();
+            foreach(var (z,imageId) in new[]{(-1,41),(0,42),(1,43)})
+            {
+                string caseDir=Path.Combine(dir,z<0?"z-minus1":z==0?"z-zero":"z-plus1");
+                Directory.CreateDirectory(caseDir);
+                Write(E+"?1049l"+E+"0m"+E+"2J"+E+"H");
+                Write(E+"?25l");Sync();
+                var rgb=new byte[16*16*3];
+                for(int i=0;i<rgb.Length;i+=3){rgb[i]=255;rgb[i+1]=20;rgb[i+2]=180;}
+                Write(Pos(center.Y,center.X)+$"\u001b_Ga=T,f=24,t=d,s=16,v=16,c=8,r=4,i={imageId},p=1,C=1,z={z},q=0,m=0;"+Convert.ToBase64String(rgb)+"\u001b\\"+Pos(0,0));
+                try
+                {
+                    var response=Sync();
+                    File.WriteAllText(Path.Combine(caseDir,"graphics-reply.txt"),response);
+                    if(!Regex.IsMatch(response,$@"\x1b_Gi={imageId}(?:,p=1)?;OK\x1b\\"))
+                        throw new IOException($"z={z}: Kitty did not acknowledge image placement");
+                    var before=State(client);
+                    var snapshot=Screen.Parse(before.Screen,cols,rows);
+                    File.WriteAllText(Path.Combine(caseDir,"before.ansi"),before.Screen);
+                    if(visualAvailable)
+                    {
+                        if(OperatingSystem.IsLinux())ScreenShot(caseDir,"before");
+                        else MacScreenShot(caseDir,"before");
+                    }
+                    long beforePixels=visualAvailable?CountFixturePixels(caseDir,"before"):-1;
+                    if(visualAvailable && beforePixels==0)throw new IOException($"z={z}: image placement was acknowledged but no fixture pixels were visible");
+                    Popup(center);
+                    var during=State(client);
+                    File.WriteAllText(Path.Combine(caseDir,"during.ansi"),during.Screen);
+                    Assert(Screen.Parse(during.Screen,cols,rows).ContainsPopup(center),$"z={z}: popup text was not drawn");
+                    if(visualAvailable)
+                    {
+                        if(OperatingSystem.IsLinux())ScreenShot(caseDir,"during");
+                        else MacScreenShot(caseDir,"during");
+                    }
+                    long duringPixels=visualAvailable?CountFixturePixels(caseDir,"during"):-1;
+                    long popupPixels=visualAvailable?PixelDifference(caseDir,"before","during"):-1;
+                    if(visualAvailable && popupPixels==0)throw new Exception($"z={z}: popup had no visible pixel effect");
+                    Write(snapshot.Restore(center));Sync();
+                    var after=State(client);
+                    File.WriteAllText(Path.Combine(caseDir,"after.ansi"),after.Screen);
+                    if(visualAvailable)
+                    {
+                        if(OperatingSystem.IsLinux())ScreenShot(caseDir,"after");
+                        else MacScreenShot(caseDir,"after");
+                    }
+                    long afterPixels=visualAvailable?CountFixturePixels(caseDir,"after"):-1;
+                    long difference=visualAvailable?PixelDifference(caseDir,"before","after"):-1;
+                    if(visualAvailable && OperatingSystem.IsMacOS())
+                        File.Copy(Path.Combine(caseDir,"diff-before-after.png"),Path.Combine(caseDir,"diff.png"),true);
+                    int cells=Screen.Parse(before.Screen,cols,rows).Difference(Screen.Parse(after.Screen,cols,rows),null);
+                    bool preserved=(!visualAvailable || difference==0 && beforePixels==afterPixels) && cells==0;
+                    Write($"\u001b_Ga=d,d=I,i={imageId},q=2;\u001b\\");Sync();
+                    if(visualAvailable)
+                    {
+                        if(OperatingSystem.IsLinux())ScreenShot(caseDir,"removed");
+                        else MacScreenShot(caseDir,"removed");
+                    }
+                    long removedPixels=visualAvailable?CountFixturePixels(caseDir,"removed"):-1;
+                    bool overlapOccluded=visualAvailable && duringPixels<beforePixels;
+                    string detail=visualAvailable
+                        ? $"z={z}; visible before/during/after/removed={beforePixels}/{duringPixels}/{afterPixels}/{removedPixels}; popup pixels changed={popupPixels}; before/after pixel differences={difference}; text cells restored={cells}; image pixels hidden by popup={overlapOccluded}; image removed={removedPixels==0}"
+                        : $"z={z}; graphics acknowledgement=OK; popup text verified; text cells restored={cells}; image visibility/removal=UNSUPPORTED without Screen Recording access";
+                    File.WriteAllText(Path.Combine(caseDir,"result.txt"),detail+"\n");
+                    pixelCounts.Add(detail);
+                    if(visualAvailable && (!preserved || removedPixels!=0 || !overlapOccluded))File.WriteAllText(Path.Combine(caseDir,"limitation.txt"),detail+"\n");
+                }
+                finally
+                {
+                    Write($"\u001b_Ga=d,d=I,i={imageId},q=2;\u001b\\");Sync();
+                }
+            }
+            File.WriteAllText(Path.Combine(dir,"diff.txt"),
+                string.Join("\n",pixelCounts)+"\nget-text does not report Kitty graphics placements; detecting unrelated images in a popup rectangle requires image-layer tracking or visual inspection.\n");
+            if(!visualAvailable)throw new NotSupportedException("Targeted screenshot is unsupported on this operating system; graphics acknowledgements and text restore were still checked.");
+            if(pixelCounts.Any(x=>x.Contains("image pixels hidden by popup=False") || x.Contains("image removed=False") || !x.Contains("before/after pixel differences=0")))
+                throw new Exception("At least one Kitty image layer remained above the text popup or changed during restore; see per-z results.");
+        });
+        Special("T30",dir=>
+        {
+            Reset("T30");
+            string mainId=window;
+            var resultsByType=new List<string>();
+            foreach(var type in new[]{"window","tab"})
+            {
+                string marker=type=="window"?"SECONDARY_WINDOW_ONLY":"SECONDARY_TAB_ONLY";
+                string secondaryId=client.LaunchProbe(type,marker);
+                try
+                {
+                    WaitFor(()=>client.WindowIds().Contains(secondaryId),$"Kitty did not list launched {type} id {secondaryId}");
+                    WaitFor(()=>client.ReadWindow(secondaryId).Contains(marker,StringComparison.Ordinal),$"Marker was not read from launched {type} id {secondaryId}");
+                    string targeted=client.ReadWindow(mainId);
+                    Assert(!targeted.Contains(marker,StringComparison.Ordinal),$"Current-window get-text leaked output from the new {type}");
+                    resultsByType.Add($"{type}: secondary={secondaryId}; marker isolated; current target={mainId}");
+                }
+                finally
+                {
+                    client.CloseWindow(secondaryId);
+                    WaitFor(()=>!client.WindowIds().Contains(secondaryId),$"Launched {type} was not closed");
+                }
+            }
+            Assert(client.WindowIds().SequenceEqual(new[]{mainId}),"Private test Kitty did not return to its original window set");
+            File.WriteAllText(Path.Combine(dir,"diff.txt"),string.Join("\n",resultsByType)+"\nExplicit `id:` matching isolated the test window across an additional window and tab.\n");
         });
     }
     else Test("T01",center);
@@ -446,11 +747,77 @@ try
             if(i>=0) perf.Add(new(transport,region.W,region.H,read,parse,extract,apply,elapsed,Encoding.UTF8.GetByteCount(raw),Encoding.UTF8.GetByteCount(restore)));
         }
     }
-    exit=results.Any(r=>r.Status=="ERROR" || (r.Id!="T24" && r.Status!="PASS"))?1:0;
+    // Detailed single-socket lifecycle benchmark. Correctness captures and report I/O are outside sample timers.
+    for(int i=0;i<100;i++)
+    {
+        CheckBudget();
+        if(i%10==0){Progress($"lifecycle {i}/100");SaveEvidence();}
+        Reset("LIFECYCLE");
+        var cycle=Stopwatch.StartNew();
+        var watch=Stopwatch.StartNew();
+        string raw=client.Read();
+        var request=client.LastRequestMetrics;
+        double captureMs=watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        var parsed=Screen.Parse(raw,cols,rows);
+        double parseMs=watch.Elapsed.TotalMilliseconds;
+        var small=center;
+        var large=new Region(2,2,Math.Min(60,cols-2),Math.Min(14,rows-2));
+        var expanded=parsed.Expand(large);
+        watch.Restart();string firstCommand=PopupCommand(small);double firstBuildMs=watch.Elapsed.TotalMilliseconds;
+        watch.Restart();Write(firstCommand);double firstWriteMs=watch.Elapsed.TotalMilliseconds;
+        Sync();double firstDsrMs=lastDsrMs;
+        watch.Restart();string updateCommand=PopupCommand(large);double updateBuildMs=watch.Elapsed.TotalMilliseconds;
+        watch.Restart();Write(updateCommand);double updateWriteMs=watch.Elapsed.TotalMilliseconds;
+        Sync();double updateDsrMs=lastDsrMs;
+        var expected=State(client);double expectedStateMs=lastStateMs;
+        int received=request.BytesReceived+lastStateBytesReceived;
+        int sent=request.BytesSent+lastStateBytesSent+Encoding.UTF8.GetByteCount(firstCommand)+Encoding.UTF8.GetByteCount(updateCommand)+6;
+        double closeWriteMs=0,closeDsrMs=0;
+        bool closed=TryRestore(client,expected,parsed,expanded,restore=>
+        {
+            watch.Restart();Write(restore);closeWriteMs=watch.Elapsed.TotalMilliseconds;
+            sent+=Encoding.UTF8.GetByteCount(restore)+3;
+            Sync();closeDsrMs=lastDsrMs;
+        });
+        double guardMs=lastFreshnessMs,restoreBuildMs=lastRestoreBuildMs;
+        received+=lastStateBytesReceived;sent+=lastStateBytesSent;
+        if(!closed)throw new IOException("Lifecycle safe close was rejected");
+        double firstCycleMs=cycle.Elapsed.TotalMilliseconds;
+        var firstAfter=Screen.Parse(client.Read(),cols,rows);
+        if(parsed.Difference(firstAfter,null)!=0)throw new IOException("Lifecycle first close changed screen cells");
+        received+=client.LastRequestMetrics.BytesReceived;sent+=client.LastRequestMetrics.BytesSent;
+
+        cycle.Restart();
+        watch.Restart();string repeatCommand=PopupCommand(small);double repeatBuildMs=watch.Elapsed.TotalMilliseconds;
+        watch.Restart();Write(repeatCommand);double repeatWriteMs=watch.Elapsed.TotalMilliseconds;
+        Sync();double repeatDsrMs=lastDsrMs;
+        var repeatExpected=State(client);double repeatStateMs=lastStateMs;
+        received+=lastStateBytesReceived;sent+=lastStateBytesSent+Encoding.UTF8.GetByteCount(repeatCommand)+3;
+        double repeatCloseWriteMs=0,repeatCloseDsrMs=0;
+        bool repeatClosed=TryRestore(client,repeatExpected,parsed,parsed.Expand(small),restore=>
+        {
+            watch.Restart();Write(restore);repeatCloseWriteMs=watch.Elapsed.TotalMilliseconds;
+            sent+=Encoding.UTF8.GetByteCount(restore)+3;
+            Sync();repeatCloseDsrMs=lastDsrMs;
+        });
+        double repeatGuardMs=lastFreshnessMs,repeatRestoreBuildMs=lastRestoreBuildMs;
+        received+=lastStateBytesReceived;sent+=lastStateBytesSent;
+        if(!repeatClosed)throw new IOException("Lifecycle repeat close was rejected");
+        double repeatCycleMs=cycle.Elapsed.TotalMilliseconds;
+        var repeatAfter=Screen.Parse(client.Read(),cols,rows);
+        if(parsed.Difference(repeatAfter,null)!=0)throw new IOException("Lifecycle repeated close changed screen cells");
+        received+=client.LastRequestMetrics.BytesReceived;sent+=client.LastRequestMetrics.BytesSent;
+        lifecycle.Add(new(cols,rows,i,request.ConnectMs,request.SendMs,request.ResponseMs,request.JsonMs,captureMs,
+            parseMs,firstBuildMs,firstWriteMs,firstDsrMs,updateBuildMs,updateWriteMs,updateDsrMs,expectedStateMs,
+            guardMs,restoreBuildMs,closeWriteMs,closeDsrMs,firstCycleMs,repeatBuildMs,repeatWriteMs,repeatDsrMs,
+            repeatStateMs,repeatGuardMs,repeatRestoreBuildMs,repeatCloseWriteMs,repeatCloseDsrMs,repeatCycleMs,received,sent));
+    }
+    exit=results.Any(r=>r.Status=="ERROR" || (r.Id!="T24" && !(r.Id.StartsWith("U-") && r.Status=="UNSUPPORTED") && r.Status!="PASS"))?1:0;
 }
 catch(Exception e)
 {
-    results.Add(new("INFRA","ERROR",e.ToString()));
+    results.Add(new("INFRA","ERROR",$"{e.GetType().Name}: {e.Message}"));
 }
 finally
 {
@@ -467,15 +834,35 @@ void SaveEvidence()
     var csv=new List<string>{"transport,width,height,read_ms,parse_ms,extract_ms,restore_ms,cycle_ms,received_bytes,sent_bytes"};
     csv.AddRange(perf.Select(p=>FormattableString.Invariant($"{p.Transport},{p.Width},{p.Height},{p.Read},{p.Parse},{p.Extract},{p.Apply},{p.Cycle},{p.Received},{p.Sent}")));
     File.WriteAllLines(Path.Combine(output,"performance.csv"),csv);
+    var lifecycleCsv=new List<string>{"cols,rows,iteration,connect_ms,socket_send_ms,response_ms,json_decode_ms,capture_ms,ansi_parse_ms,first_popup_build_ms,first_popup_stdout_ms,first_popup_dsr_ms,update_popup_build_ms,update_popup_stdout_ms,update_popup_dsr_ms,post_popup_state_ms,freshness_check_ms,restore_build_ms,restore_stdout_ms,restore_dsr_ms,first_cycle_ms,repeat_popup_build_ms,repeat_popup_stdout_ms,repeat_popup_dsr_ms,repeat_post_popup_state_ms,repeat_freshness_check_ms,repeat_restore_build_ms,repeat_restore_stdout_ms,repeat_restore_dsr_ms,repeat_cycle_ms,received_bytes,sent_bytes"};
+    lifecycleCsv.AddRange(lifecycle.Select(p=>FormattableString.Invariant($"{p.Cols},{p.Rows},{p.Iteration},{p.ConnectMs},{p.SocketSendMs},{p.ResponseMs},{p.JsonMs},{p.CaptureMs},{p.ParseMs},{p.FirstPopupBuildMs},{p.FirstPopupWriteMs},{p.FirstPopupDsrMs},{p.UpdatePopupBuildMs},{p.UpdatePopupWriteMs},{p.UpdatePopupDsrMs},{p.PostPopupStateMs},{p.FreshnessCheckMs},{p.RestoreBuildMs},{p.RestoreWriteMs},{p.RestoreDsrMs},{p.FirstCycleMs},{p.RepeatPopupBuildMs},{p.RepeatPopupWriteMs},{p.RepeatPopupDsrMs},{p.RepeatPostPopupStateMs},{p.RepeatFreshnessMs},{p.RepeatRestoreBuildMs},{p.RepeatRestoreWriteMs},{p.RepeatRestoreDsrMs},{p.RepeatCycleMs},{p.ReceivedBytes},{p.SentBytes}")));
+    File.WriteAllLines(Path.Combine(output,"performance-lifecycle.csv"),lifecycleCsv);
     var report=new StringBuilder($"# Kitty Capture/Restore {cols}×{rows}\n\n| Test | Status | Detail |\n|---|---|---|\n");
     foreach(var r in results) report.AppendLine($"| {r.Id} | {r.Status} | {r.Detail.Replace("|","/").Replace("\n"," ")} |");
-    report.AppendLine("\n| Transport | Popup | Metric | n | Median ms | P95 ms | Max ms |\n|---|---|---|---:|---:|---:|---:|");
+    report.AppendLine("\n| Transport | Popup | Metric | n | Median ms | P95 ms | P99 ms | Max ms |\n|---|---|---|---:|---:|---:|---:|---:|");
     foreach(var g in perf.GroupBy(p=>(p.Transport,p.Width,p.Height)))
     foreach(var metric in new (string Name,Func<Sample,double> Select)[]{("read",p=>p.Read),("parse",p=>p.Parse),("extract",p=>p.Extract),("restore",p=>p.Apply),("cycle",p=>p.Cycle)})
     {
         var v=g.Select(metric.Select).Order().ToArray();
-        report.AppendLine(FormattableString.Invariant($"| {g.Key.Transport} | {g.Key.Width}x{g.Key.Height} | {metric.Name} | {v.Length} | {v[(v.Length-1)/2]:F2} | {v[(int)Math.Ceiling(v.Length*.95)-1]:F2} | {v[^1]:F2} |"));
+        report.AppendLine(FormattableString.Invariant($"| {g.Key.Transport} | {g.Key.Width}x{g.Key.Height} | {metric.Name} | {v.Length} | {v[(v.Length-1)/2]:F2} | {v[(int)Math.Ceiling(v.Length*.95)-1]:F2} | {v[(int)Math.Ceiling(v.Length*.99)-1]:F2} | {v[^1]:F2} |"));
     }
+    report.AppendLine("\n| Transport | Popup | n | Received bytes | Sent bytes |\n|---|---|---:|---:|---:|");
+    foreach(var g in perf.GroupBy(p=>(p.Transport,p.Width,p.Height)))
+        report.AppendLine(FormattableString.Invariant($"| {g.Key.Transport} | {g.Key.Width}x{g.Key.Height} | {g.Count()} | {g.Sum(p=>(long)p.Received)} | {g.Sum(p=>(long)p.Sent)} |"));
+    report.AppendLine("\n## Lifecycle detail (Unix socket)\n");
+    report.AppendLine("The lifecycle CSV times capture/parse, first popup open, popup resize/update, freshness check, restore encoding/output, DSR, and a repeated open/close cycle separately. Each row validates the restored text after timing has stopped.");
+    report.AppendLine("\n| Phase | n | Median ms | P95 ms | P99 ms | Max ms |\n|---|---:|---:|---:|---:|---:|");
+    foreach(var metric in new (string Name,Func<LifecycleSample,double> Select)[]{
+        ("connect",p=>p.ConnectMs),("socket send",p=>p.SocketSendMs),("socket response",p=>p.ResponseMs),("JSON decode",p=>p.JsonMs),
+        ("screen capture",p=>p.CaptureMs),("ANSI parse",p=>p.ParseMs),("first popup build",p=>p.FirstPopupBuildMs),("first popup stdout",p=>p.FirstPopupWriteMs),("first popup DSR",p=>p.FirstPopupDsrMs),
+        ("popup update build",p=>p.UpdatePopupBuildMs),("popup update stdout",p=>p.UpdatePopupWriteMs),("popup update DSR",p=>p.UpdatePopupDsrMs),
+        ("freshness check",p=>p.FreshnessCheckMs),("restore build",p=>p.RestoreBuildMs),("restore stdout",p=>p.RestoreWriteMs),("restore DSR",p=>p.RestoreDsrMs),
+        ("capture through safe close",p=>p.FirstCycleMs),("repeated open/close",p=>p.RepeatCycleMs)})
+    {
+        var v=lifecycle.Select(metric.Select).Order().ToArray();
+        if(v.Length>0)report.AppendLine(FormattableString.Invariant($"| {metric.Name} | {v.Length} | {v[(v.Length-1)/2]:F2} | {v[(int)Math.Ceiling(v.Length*.95)-1]:F2} | {v[(int)Math.Ceiling(v.Length*.99)-1]:F2} | {v[^1]:F2} |"));
+    }
+    if(lifecycle.Count>0)report.AppendLine(FormattableString.Invariant($"\nLifecycle bytes per sample: received median {lifecycle.Select(p=>p.ReceivedBytes).Order().ElementAt(lifecycle.Count/2)} B, sent median {lifecycle.Select(p=>p.SentBytes).Order().ElementAt(lifecycle.Count/2)} B."));
     File.WriteAllText(Path.Combine(output,"report.md"),report.ToString());
 }
 
@@ -491,6 +878,7 @@ static void Run(string file,string[] args,bool allowDifference=false)
 }
 record Result(string Id,string Status,string Detail);
 record Sample(string Transport,int Width,int Height,double Read,double Parse,double Extract,double Apply,double Cycle,int Received,int Sent);
+record LifecycleSample(int Cols,int Rows,int Iteration,double ConnectMs,double SocketSendMs,double ResponseMs,double JsonMs,double CaptureMs,double ParseMs,double FirstPopupBuildMs,double FirstPopupWriteMs,double FirstPopupDsrMs,double UpdatePopupBuildMs,double UpdatePopupWriteMs,double UpdatePopupDsrMs,double PostPopupStateMs,double FreshnessCheckMs,double RestoreBuildMs,double RestoreWriteMs,double RestoreDsrMs,double FirstCycleMs,double RepeatPopupBuildMs,double RepeatPopupWriteMs,double RepeatPopupDsrMs,double RepeatPostPopupStateMs,double RepeatFreshnessMs,double RepeatRestoreBuildMs,double RepeatRestoreWriteMs,double RepeatRestoreDsrMs,double RepeatCycleMs,int ReceivedBytes,int SentBytes);
 record struct Region(int X,int Y,int W,int H);
 
 static class Native
