@@ -10,6 +10,8 @@ internal enum KittyCaptureStatus
     NotApplicable, Disabled, Unavailable, Ready, Faulted
 }
 
+internal sealed record KittyWindowIdentity(int Id, string CreatedAt, int Columns, int Rows, bool AlternateScreen);
+
 internal sealed record KittyCaptureProbe(KittyCaptureStatus Status, string Reason, KittyRemoteClient? Client = null);
 
 /// <summary>Local socket transport. No commands accepting arbitrary matches are exposed.</summary>
@@ -20,6 +22,7 @@ internal sealed class KittyRemoteClient
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _path;
     private readonly string _match;
+    private readonly int _windowId;
     private readonly TimeSpan _timeout;
     private readonly int _maxResponseBytes;
 
@@ -29,6 +32,7 @@ internal sealed class KittyRemoteClient
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(windowId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxResponseBytes);
         _path = path;
+        _windowId = windowId;
         _match = "id:" + windowId.ToString(CultureInfo.InvariantCulture);
         _timeout = timeout ?? TimeSpan.FromMilliseconds(100);
         if (_timeout <= TimeSpan.Zero)
@@ -50,7 +54,12 @@ internal sealed class KittyRemoteClient
         try
         {
             var client = new KittyRemoteClient(listenOn[5..], id);
+            KittyWindowIdentity before = await client.GetWindowIdentityAsync(cancellationToken).ConfigureAwait(false);
+            if (before.Columns != columns || before.Rows != rows)
+                return new(KittyCaptureStatus.Unavailable, "Kitty viewport does not match the TTY");
             string raw = await client.GetTextAsync(cancellationToken).ConfigureAwait(false);
+            if (before != await client.GetWindowIdentityAsync(cancellationToken).ConfigureAwait(false))
+                return new(KittyCaptureStatus.Unavailable, "Kitty window changed during capture");
             _ = KittyTextSnapshot.Parse(raw, columns, rows);
             return new(KittyCaptureStatus.Ready, "Remote text snapshot supported", client);
         }
@@ -58,11 +67,44 @@ internal sealed class KittyRemoteClient
         {
             return new(KittyCaptureStatus.Unavailable, "Remote request timed out");
         }
-        catch (Exception ex) when (ex is IOException or SocketException or JsonException or DecoderFallbackException
+        catch (Exception ex) when (ex is IOException or SocketException or JsonException
             or NotSupportedException or ArgumentException or FormatException or OverflowException)
         {
             // Exception messages may contain terminal contents or socket paths.
             return new(KittyCaptureStatus.Faulted, "Remote snapshot unavailable or unsupported");
+        }
+    }
+
+    internal async Task<KittyWindowIdentity> GetWindowIdentityAsync(CancellationToken cancellationToken = default)
+    {
+        string json = await RequestAsync("ls", new { match = _match }, cancellationToken).ConfigureAwait(false);
+        return DecodeWindowIdentity(json, _windowId);
+    }
+
+    internal static KittyWindowIdentity DecodeWindowIdentity(string json, int windowId)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            KittyWindowIdentity? identity = null;
+            foreach (var osWindow in document.RootElement.EnumerateArray())
+            foreach (var tab in osWindow.GetProperty("tabs").EnumerateArray())
+            foreach (var window in tab.GetProperty("windows").EnumerateArray())
+            {
+                if (identity is not null || window.GetProperty("id").GetInt32() != windowId)
+                    throw new IOException("Unexpected Kitty window identity");
+                var created = window.GetProperty("created_at");
+                int columns = window.GetProperty("columns").GetInt32();
+                int rows = window.GetProperty("lines").GetInt32();
+                if (created.ValueKind != JsonValueKind.Number || columns <= 0 || rows <= 0)
+                    throw new IOException("Invalid Kitty window metadata");
+                identity = new(windowId, created.GetRawText(), columns, rows, window.GetProperty("in_alternate_screen").GetBoolean());
+            }
+            return identity ?? throw new IOException("Kitty window not found");
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new IOException("Invalid Kitty window metadata");
         }
     }
 
@@ -105,7 +147,7 @@ internal sealed class KittyRemoteClient
             // The only raw ESC after the prefix is the DCS terminator. JSON escapes control characters.
             if (response.Length < 2 || bytes[response.Length - 2] != 27 || bytes[response.Length - 1] != 92)
                 continue;
-            return DecodeResponse(Utf8.GetString(bytes, 0, checked((int)response.Length)), command == "get-text");
+            return DecodeResponse(Utf8.GetString(bytes, 0, checked((int)response.Length)), command is "get-text" or "ls");
         }
     }
 

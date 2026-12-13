@@ -16,6 +16,34 @@ public sealed class KittyCaptureTests
     }
 
     [Fact]
+    public void MatchedWindowMetadataRequiresExactlyTheRequestedIdentity()
+    {
+        const string json = """[{"tabs":[{"windows":[{"id":7,"created_at":42.5,"columns":80,"lines":24,"in_alternate_screen":false}]}]}]""";
+        Assert.Equal(new KittyWindowIdentity(7, "42.5", 80, 24, false), KittyRemoteClient.DecodeWindowIdentity(json, 7));
+        Assert.Throws<IOException>(() => KittyRemoteClient.DecodeWindowIdentity(json, 8));
+        Assert.Throws<IOException>(() => KittyRemoteClient.DecodeWindowIdentity("[]", 7));
+    }
+
+    [Fact]
+    public void RestoreGuardRejectsConflictingOutputAndChangedIdentity()
+    {
+        var original = KittyTextSnapshot.Parse("original\r\n" + Cursor, 8, 2);
+        var painted = KittyTextSnapshot.Parse("popup   \r\n" + Cursor, 8, 2);
+        var conflicting = KittyTextSnapshot.Parse("changed \r\n" + Cursor, 8, 2);
+        var window = new KittyWindowIdentity(7, "42.5", 8, 2, false);
+        var lease = KittyOverlayLease.TryCreate(window, 10, true, original, new KittyRegion(0, 0, 8, 1));
+        Assert.NotNull(lease);
+        Assert.True(lease!.TryCommit(window, 10, true, painted));
+        Assert.False(lease.TryBuildRestore(window, 11, true, painted, out _));
+        Assert.False(lease.TryBuildRestore(window with { AlternateScreen = true }, 10, true, painted, out _));
+        Assert.False(lease.TryBuildRestore(window, 10, false, painted, out _));
+        Assert.False(lease.TryBuildRestore(window, 10, true, conflicting, out _));
+        Assert.True(lease.TryBuildRestore(window, 10, true, painted, out string? restore));
+        Assert.NotNull(restore);
+        Assert.Contains("original", restore);
+    }
+
+    [Fact]
     public async Task DisabledCapabilityNeverConnects()
     {
         var probe = await KittyRemoteClient.ProbeAsync(false, true, "1", "unix:/nonexistent", 80, 24);

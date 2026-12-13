@@ -10,10 +10,10 @@ internal sealed record KittySnapshotCell(string Text,string Style,bool Continuat
 internal sealed class KittyTextSnapshot
 {
     const string E="\u001b[";
-    static readonly Regex CursorPattern=new(@"\x1b\[\?25[hl]\x1b\[\d+;\d+H(?:\x1b\[\?12[hl]|\x1b\[\d+ q)$");
+    static readonly Regex CursorPattern=new(@"\x1b\[\?25[hl]\x1b\[\d+;\d+H(?:\x1b\[\?12[hl]|\x1b\[[1-6] q)\z");
     static readonly Regex Token=new(@"\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)|\r\n|\r|\n|\x1b|[^\x1b\r\n]+");
     public string Cursor {get;}
-    public bool[] Wrap {get;}
+    private bool[] Wrap {get;}
     readonly KittySnapshotCell[,] cells;
     KittyTextSnapshot(KittySnapshotCell[,] cells,string cursor,bool[] wrap){this.cells=cells;Cursor=cursor;Wrap=wrap;}
     public static KittyTextSnapshot Parse(string raw,int cols,int rows)
@@ -196,8 +196,8 @@ internal sealed class KittyTextSnapshot
     public string Restore(KittyRegion r)
     {
         if(!Safe(r))throw new NotSupportedException("Snapshot cannot be safely restored");
-        var s=new StringBuilder(E+"?7l");
         const string closeLink="\u001b]8;;\u001b\\";
+        var s=new StringBuilder(E+"?7l"+closeLink);
         string activeLink="";
         for(int y=r.Y;y<r.Y+r.H;y++)
         {
@@ -241,5 +241,13 @@ internal sealed class KittyTextSnapshot
         }
         return count;
     }
+    internal bool SamePhysicalContent(KittyTextSnapshot other)
+    {
+        if (cells.GetLength(0) != other.cells.GetLength(0) || cells.GetLength(1) != other.cells.GetLength(1))
+            return false;
+        return Cursor == other.Cursor && Wrap.AsSpan().SequenceEqual(other.Wrap) &&
+            Difference(other, null) == 0;
+    }
+
     public bool CursorAtRightEdge => int.Parse(Regex.Match(Cursor,@"\x1b\[\d+;(\d+)H").Groups[1].Value)>=cells.GetLength(1);
 }

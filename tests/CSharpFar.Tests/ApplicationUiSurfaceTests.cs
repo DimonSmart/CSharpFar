@@ -17,7 +17,7 @@ public sealed partial class ApplicationUiSurfaceTests
     [Fact]
     public void HiddenCompletionWithoutPhysicalCaptureDoesNotOverwriteShellOutput()
     {
-        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false };
+        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false, IsSupported = true };
         var services = Services(driver);
         services.Session.App.WorkspaceMode = ApplicationWorkspaceMode.HiddenCommandLine;
         services.Session.CommandLine.State.SetText("ec");
