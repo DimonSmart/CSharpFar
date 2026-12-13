@@ -18,6 +18,14 @@ and `allow_remote_control=socket-only`. Kitty's screenshot Remote Control comman
 writes PNGs directly to the private results directory with a no-response request;
 no Screen Recording permission is requested. No user config changes.
 
+To check the app-bundle/LaunchServices path without a socket or user config:
+```sh
+bash tools/KittyCaptureRestore.Spike/run-pty-probe.sh "$PWD/kitty-capture-restore-results-macos/pty-remote-control"
+bash tools/KittyCaptureRestore.Spike/run-launchservices-probe.sh "$PWD/kitty-capture-restore-results-macos/launchservices-probe"
+```
+The second command uses `open -n -g -a /Applications/Kitty.app` with `--config NONE`;
+its private Kitty instance is closed by the probe after it records its child environment.
+
 Stage 1: parse physical rows (CR, CRLF), OSC 8, expand wide boundaries; preserve
 implicit blanks via ECH where possible. T21 real resize, T22 actual scrollback
 navigation, T22b output scroll, T23b buffer switch, T27 external write and T26 real

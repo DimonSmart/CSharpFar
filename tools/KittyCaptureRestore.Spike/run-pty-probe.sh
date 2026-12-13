@@ -2,6 +2,7 @@
 set -euo pipefail
 out="$(mkdir -p "$1"; cd "$1"; pwd)"
 here="$(cd "$(dirname "$0")"; pwd)"
+rm -f "$out/kitty-pty-env.txt" "$out/pty-control-result.json" "$out/kitty-pty.log"
 tmp="$(mktemp -d)"
 chmod 700 "$tmp"
 pid=""

@@ -1,0 +1,5 @@
+KITTY_WINDOW_ID=1
+KITTY_LISTEN_ON=<unset>
+TERM=xterm-kitty
+KITTY_PARENT_PID=4980
+KITTY_PARENT_PROCESS=/Applications/kitty.app/Contents/MacOS/kitty

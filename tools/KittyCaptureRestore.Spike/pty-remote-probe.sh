@@ -5,6 +5,8 @@ out="$1"
   printf 'KITTY_WINDOW_ID=%s\n' "${KITTY_WINDOW_ID:-<unset>}"
   printf 'KITTY_LISTEN_ON=%s\n' "${KITTY_LISTEN_ON:-<unset>}"
   printf 'TERM=%s\n' "${TERM:-<unset>}"
+  printf 'KITTY_PARENT_PID=%s\n' "$PPID"
+  printf 'KITTY_PARENT_PROCESS=%s\n' "$(ps -p "$PPID" -o comm= | tr -d '[:space:]')"
 } > "$out/kitty-pty-env.txt"
 python3 - "$out/pty-control-result.json" <<'PYTHON'
 import json, subprocess, sys

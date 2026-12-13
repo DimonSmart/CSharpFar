@@ -229,5 +229,39 @@
         }
       ]
     }
+  ],
+  "supplemental_checks": [
+    {
+      "name": "CLI Kitty process",
+      "environment": [
+        "KITTY_WINDOW_ID=1",
+        "KITTY_LISTEN_ON=<unset>",
+        "TERM=xterm-kitty",
+        "KITTY_PARENT_PID=5276",
+        "KITTY_PARENT_PROCESS=/Applications/kitty.app/Contents/MacOS/kitty"
+      ],
+      "remote_control_probe": {
+        "outcome": "rejected",
+        "exit_code": 1,
+        "stdout_bytes": 0,
+        "stderr_bytes": 34
+      }
+    },
+    {
+      "name": "LaunchServices app-bundle open -n -g",
+      "environment": [
+        "KITTY_WINDOW_ID=1",
+        "KITTY_LISTEN_ON=<unset>",
+        "TERM=xterm-kitty",
+        "KITTY_PARENT_PID=4980",
+        "KITTY_PARENT_PROCESS=/Applications/kitty.app/Contents/MacOS/kitty"
+      ],
+      "remote_control_probe": {
+        "outcome": "rejected",
+        "exit_code": 1,
+        "stdout_bytes": 0,
+        "stderr_bytes": 34
+      }
+    }
   ]
 }
