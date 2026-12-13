@@ -1,0 +1,126 @@
+using System.Globalization;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+
+namespace CSharpFar.Console.Ansi;
+
+internal enum KittyCaptureStatus
+{
+    NotApplicable, Disabled, Unavailable, Ready, Faulted
+}
+
+internal sealed record KittyCaptureProbe(KittyCaptureStatus Status, string Reason, KittyRemoteClient? Client = null);
+
+/// <summary>Local socket transport. No commands accepting arbitrary matches are exposed.</summary>
+internal sealed class KittyRemoteClient
+{
+    private const string Prefix = "\x1bP@kitty-cmd";
+    private const string End = "\x1b\\";
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private readonly string _path;
+    private readonly string _match;
+    private readonly TimeSpan _timeout;
+    private readonly int _maxResponseBytes;
+
+    internal KittyRemoteClient(string path, int windowId, TimeSpan? timeout = null, int maxResponseBytes = 16_000_000)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(windowId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxResponseBytes);
+        _path = path;
+        _match = "id:" + windowId.ToString(CultureInfo.InvariantCulture);
+        _timeout = timeout ?? TimeSpan.FromMilliseconds(100);
+        if (_timeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(timeout));
+        _maxResponseBytes = maxResponseBytes;
+    }
+
+    internal static async Task<KittyCaptureProbe> ProbeAsync(bool enabled, bool interactive,
+        string? windowId, string? listenOn, int columns, int rows, CancellationToken cancellationToken = default)
+    {
+        if (!interactive || !(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ||
+            !int.TryParse(windowId, NumberStyles.None, CultureInfo.InvariantCulture, out int id) || id <= 0)
+            return new(KittyCaptureStatus.NotApplicable, "No interactive Kitty window");
+        if (!enabled)
+            return new(KittyCaptureStatus.Disabled, "Capture not enabled");
+        // Do not open TCP connections or inherited file descriptors.
+        if (listenOn is null || !listenOn.StartsWith("unix:/", StringComparison.Ordinal))
+            return new(KittyCaptureStatus.Unavailable, "No supported local Unix socket");
+        try
+        {
+            var client = new KittyRemoteClient(listenOn[5..], id);
+            string raw = await client.GetTextAsync(cancellationToken).ConfigureAwait(false);
+            _ = KittyTextSnapshot.Parse(raw, columns, rows);
+            return new(KittyCaptureStatus.Ready, "Remote text snapshot supported", client);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new(KittyCaptureStatus.Unavailable, "Remote request timed out");
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or JsonException or DecoderFallbackException
+            or NotSupportedException or ArgumentException or FormatException or OverflowException)
+        {
+            // Exception messages may contain terminal contents or socket paths.
+            return new(KittyCaptureStatus.Faulted, "Remote snapshot unavailable or unsupported");
+        }
+    }
+
+    internal Task<string> GetTextAsync(CancellationToken cancellationToken = default) =>
+        RequestAsync("get-text", new { match = _match, extent = "screen", ansi = true, cursor = true, wrap_markers = true }, cancellationToken);
+
+    internal async Task ScrollToBottomAsync(CancellationToken cancellationToken = default) =>
+        _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "end", null } }, cancellationToken).ConfigureAwait(false);
+
+    private async Task<string> RequestAsync(string command, object payload, CancellationToken cancellationToken)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(_timeout);
+        var token = budget.Token;
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        await socket.ConnectAsync(new UnixDomainSocketEndPoint(_path), token).ConfigureAwait(false);
+        byte[] request = Utf8.GetBytes(Prefix + JsonSerializer.Serialize(new
+        {
+            cmd = command, version = new[] { 0, 49, 2 }, no_response = false, payload
+        }) + End);
+        for (int sent = 0; sent < request.Length;)
+        {
+            int count = await socket.SendAsync(request.AsMemory(sent), SocketFlags.None, token).ConfigureAwait(false);
+            if (count == 0)
+                throw new IOException("Incomplete Kitty request");
+            sent += count;
+        }
+
+        using var response = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        while (true)
+        {
+            int count = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, token).ConfigureAwait(false);
+            if (count == 0)
+                throw new IOException("Incomplete Kitty response");
+            if (response.Length + count > _maxResponseBytes)
+                throw new IOException("Oversized Kitty response");
+            response.Write(buffer, 0, count);
+            var bytes = response.GetBuffer();
+            // The only raw ESC after the prefix is the DCS terminator. JSON escapes control characters.
+            if (response.Length < 2 || bytes[response.Length - 2] != 27 || bytes[response.Length - 1] != 92)
+                continue;
+            return DecodeResponse(Utf8.GetString(bytes, 0, checked((int)response.Length)), command == "get-text");
+        }
+    }
+
+    internal static string DecodeResponse(string response, bool requireText)
+    {
+        if (!response.StartsWith(Prefix, StringComparison.Ordinal) || !response.EndsWith(End, StringComparison.Ordinal))
+            throw new IOException("Invalid Kitty response framing");
+        using var json = JsonDocument.Parse(response[Prefix.Length..^End.Length]);
+        var root = json.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
+            throw new IOException("Kitty rejected the request");
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String)
+            return data.GetString()!;
+        if (requireText)
+            throw new IOException("Missing Kitty text response");
+        return "";
+    }
+}
