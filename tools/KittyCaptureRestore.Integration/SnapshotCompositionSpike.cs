@@ -604,6 +604,8 @@ internal static class SnapshotCompositionSpike
             report.Add("- PASS: external process started after return to main; stdout, 200-line output and stderr stayed in main without popup content.");
 
             stage = "child process Remote Control inheritance";
+            // Deliberately bypass ShellProcessStartInfoFactory to retain a raw
+            // inherited-environment negative control for the Kitty socket.
             using (driver.EnterChildProcessConsoleMode())
             {
                 var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
@@ -620,7 +622,7 @@ internal static class SnapshotCompositionSpike
                 "Child Remote Control inheritance outcome missing");
             if (childCouldUseSocket)
             {
-                report.Add("- FAIL (security): an external child inherited Kitty socket/window variables and successfully read the synthetic parent screen through the broad socket-only endpoint.");
+                report.Add("- FAIL (security negative control): an unfiltered raw child inherited Kitty socket/window variables and successfully read the synthetic parent screen through the broad socket-only endpoint.");
                 securityFailure = true;
             }
             else

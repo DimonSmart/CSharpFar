@@ -1,6 +1,6 @@
 # Snapshot-Based Screen Composition: Local Validation
 
-**Result: partial pass; integration is blocked.** This report records a real Kitty run on macOS, using only synthetic text. The main Kitty buffer and scrollback remained byte-for-byte unchanged through the 100-cycle runs and the tested resize controls. Two blockers remain: an external child process inherited usable Kitty Remote Control access, and force-killing the process that owns the alternate buffer leaves Kitty showing that alternate buffer until a surviving owner explicitly restores it. Windows and several physical UI scenarios remain untested.
+**Result: partial pass; integration is blocked.** This report records a real Kitty run on macOS, using only synthetic text. The main Kitty buffer and scrollback remained byte-for-byte unchanged through the 100-cycle runs and the tested resize controls. The original raw-child probe demonstrated that Kitty access variables are dangerous to inherit; this branch now strips them from CSharpFar's standard Unix current-console child launches and verifies the boundary. Force-killing the process that owns the alternate buffer still leaves Kitty showing that alternate buffer until a surviving owner explicitly restores it. Windows and several physical UI scenarios remain untested, and environment scrubbing is not a same-user sandbox.
 
 ## Environment and revision
 
@@ -14,6 +14,7 @@
 | .NET runtime used | 10.0.11, arm64 |
 | Main revision under test | `e1cd511ecbc84dcc2cfa32fdbf158d7ed481cc69` (`main`, PR #60 merged) |
 | Validation harness revision | `aec8d85ed7b465a652296ed8900e5e219c67c749` |
+| Unix child environment follow-up | `54c11cd5abd108f8b594c51a414979f7c36690ad`; it post-dates the real-Kitty runs above. |
 
 The repository was already at the current `origin/main` revision when checked. No pre-existing working-tree changes were present. The validation harness was changed on branch `codex/snapshot-screen-composition-validation`; this report is a subsequent documentation commit on that branch.
 
@@ -33,7 +34,7 @@ for size in 80x24 120x40 200x60; do
 done
 ```
 
-The runner's exit code is 1 when the child-process Remote Control finding is reproduced. All three size runs reached their completion reports; the nonzero result reflects that security finding, not a cycle or screen comparison failure. Targeted parser tests were run with:
+The runner's exit code is 1 when its raw-child negative control reproduces Remote Control access. That probe deliberately bypasses CSharpFar's standard process-start factory. All three size runs reached their completion reports; the nonzero result reflects the raw control, not a cycle or screen comparison failure. Targeted parser tests were run with:
 
 ```bash
 dotnet test tests/CSharpFar.Console.Ansi.Tests -c Release \
@@ -41,6 +42,15 @@ dotnet test tests/CSharpFar.Console.Ansi.Tests -c Release \
 ```
 
 Result: **21 passed, 0 failed**. The build completed with 0 warnings and 0 errors.
+
+After the Unix child-environment change, the focused shell-launch checks also passed:
+
+```bash
+dotnet test tests/CSharpFar.Tests -c Release \
+  --filter 'FullyQualifiedName~UnixShellOptionsTests|FullyQualifiedName~ShellCommandLineBuilderTests'
+```
+
+Result: **46 passed, 0 failed**. The updated panel-executable scenario launched a synthetic child with Kitty Remote Control variables set in the parent and verified those variables were absent in the child while `PATH` and unrelated Kitty shell-integration state remained intact. A deterministic policy check also verified that the Windows branch leaves all environment values unchanged. The actual Windows runtime was unavailable.
 
 For each size, the harness performed 100 capture / alternate-buffer / copy / popup update / return cycles. It compared Kitty's ANSI text and the parser's physical cell model, including SGR state, wrap markers, cursor state, and cell widths. It also compared the complete `get-text --extent all` result to cover scrollback. For the visual copy, the comparison checks each physical cell's text, continuation cell, and normalized SGR. Hyperlink targets and the distinction between an implicit blank cell and an explicit space are intentionally excluded from that copy comparison.
 
@@ -72,7 +82,7 @@ For each size, the harness performed 100 capture / alternate-buffer / copy / pop
 | Unsupported snapshot control sequence | **Pass** | OSC 52 was rejected before visual serialization; the output path emits validated text and SGR rather than replaying captured control strings. |
 | Authorization rejection | **Pass for command authorization** | In an isolated Kitty instance, the test password allowed `ls`/`get-text` and denied a title mutation. |
 | Incorrect password / interactive authorization prompt | **Not tested** | Kitty may prompt interactively for an unrecognized password. This was not exercised in an unattended synthetic run. |
-| Child-process Remote Control isolation | **Fail / integration blocker** | An external shell child inherited `KITTY_LISTEN_ON` and `KITTY_WINDOW_ID` and successfully read the synthetic parent screen over the socket-only endpoint. |
+| Child-process Remote Control isolation | **Pass for standard Unix launch path; raw bypass remains possible** | The original raw `Process.Start` probe inherited `KITTY_LISTEN_ON` and `KITTY_WINDOW_ID` and read the synthetic parent screen. Follow-up code removes the Kitty endpoint, target ID, public key, and password variables when CSharpFar creates standard Unix current-console process start info. A real synthetic panel-executable child verified removal while preserving `PATH` and unrelated environment. The raw probe intentionally demonstrates what happens if a launch bypasses that factory. |
 | Maximize / restore through macOS window manager | **Not tested** | Terminal cell dimensions were changed through Kitty Remote Control; the macOS window-manager interaction was not automated. |
 | Pixel-level image diff / high-speed flicker recording | **Not tested** | Kitty PNG screenshots and ANSI snapshots were captured. Physical-cell comparisons were used for correctness; no pixel diff or high-speed recording was made. |
 | Actual Windows Kitty / Windows Console validation | **Not tested** | No Windows machine was available. See Windows CI analysis below. |
@@ -148,11 +158,15 @@ No video or high-speed capture was available to assess perceived flicker. The me
 
 After returning to main, a child command emitted stdout, 200 lines, and stderr. All output appeared in the main buffer without the popup marker. A synthetic 351-character paste plus Enter reached an interactive shell child, and the first synthetic key after composition close was preserved. These checks passed at each requested size.
 
-An additional child-process test deliberately kept the inherited Kitty environment. It confirmed that a child could invoke `kitten @ get-text` against the parent's isolated `socket-only` endpoint. This is a security finding: children launched by CSharpFar can inherit the same socket path and window ID. `socket-only` limits the transport, but it does not restrict which Remote Control commands a process with access to that socket can request.
+An additional child-process test deliberately kept the inherited Kitty environment. It confirmed that a child could invoke `kitten @ get-text` against the parent's isolated `socket-only` endpoint. That original probe used raw `Process.Start` and bypassed CSharpFar's shell process-start factory. The follow-up implementation now removes Kitty Remote Control environment variables from the standard Unix current-console launch path (shell commands, PowerShell on Unix, and executable files opened from panels); the panel executable test verified the child cannot see those values.
+
+The saved per-size Kitty reports are from before this follow-up, and their `FAIL (security)` line is the raw-child negative control. It remains useful evidence that a process which bypasses the standard CSharpFar start-info factory can still use the socket when it receives Kitty's environment.
+
+This closes the demonstrated accidental-inheritance path for those launch routes. It does not sandbox a hostile same-user child: environment scrubbing cannot prevent it from finding the socket through another channel if it can access the path. `socket-only` limits the transport, but it does not restrict which Remote Control commands a process with access to that socket can request. The original raw-child check remains a negative control for any process-start path that bypasses CSharpFar's shared factory.
 
 The isolated password-scoped Kitty test showed that Kitty can allowlist actions: `ls` and `get-text` succeeded while a window-title mutation was denied. Kitty's [fine-grained Remote Control documentation](https://sw.kovidgoyal.net/kitty/remote-control/#fine-grained-permissions-for-remote-control) describes these action allowlists and custom authorization. It also documents that a socket request has no trusted originating window (`window` is `None`) and that `extra_data['self_window']` comes from the client and is untrusted. Therefore the tested action allowlist is evidence for restricting operations, but does not demonstrate a trustworthy binding to one specific window. A process holding the read password can still request the allowed read action with its own match criteria.
 
-**Integration recommendation:** do not give child shells the capture credential or an unrestricted socket. Before integration, prove an authorization path that limits reads to the intended window and isolates child processes from it. A broker that accepts a fixed window identity and exposes only validated snapshots is a candidate; it must not forward arbitrary Kitty Remote Control requests. Re-test the broker against hostile child processes.
+**Integration recommendation:** keep the Unix child-environment boundary and verify every current-console launch route uses it. If protection from hostile same-user commands is required, prove an authorization path that limits reads to the intended window; environment scrubbing alone is insufficient. A broker that accepts a fixed window identity and exposes only validated snapshots is a candidate; it must not forward arbitrary Kitty Remote Control requests. Re-test that boundary against hostile child processes.
 
 ## Failure handling and lifecycle
 
@@ -176,6 +190,7 @@ The earlier [PR #59 Capture/Restore report](https://github.com/DimonSmart/CSharp
 - macOS maximize and restore, and rapid manual drag-resize while the popup is updating.
 - Video/high-speed observation for brief blank frames or perceptible flicker.
 - Invalid Remote Control password behavior (Kitty can present an interactive prompt for an unrecognized password).
+- Whether a same-user child can discover or otherwise access the Kitty socket after CSharpFar removes the inherited endpoint variables.
 - Real Windows Console/Kitty lifecycle, resize, history, and force-termination behavior.
 - Other Kitty versions, fonts, terminal emulators, and Unicode grapheme clusters beyond those in the fixture.
 - Window-specific authorization that remains safe when the app launches external commands.
@@ -186,8 +201,8 @@ The earlier [PR #59 Capture/Restore report](https://github.com/DimonSmart/CSharp
 2. **Does its content survive resize/reflow?** Yes for the tested Kitty width, height, simultaneous, rapid, and update-time resize scenarios compared against identical no-composition controls. Manual window-manager and Windows cases remain open.
 3. **Is the snapshot reproduced accurately enough?** Text, tested physical cells, and SGR match. The overlay omits cursor position and OSC 8 link targets, flattens physical wrapped rows, and safely refuses tabs and ZWJ sequences. It is not a full-fidelity terminal clone.
 4. **Is performance acceptable?** The measured popup-update p95 of 3.52–3.53 ms meets the 50 ms target at all three sizes. Perceived flicker was not assessed.
-5. **What platform limits were found?** Kitty scrollback state and lifecycle need explicit handling; its socket-only Remote Control is available to inherited child processes. Windows CI failed on geometry assumptions and Windows itself remains unvalidated.
-6. **Can implementation proceed into CSharpFar?** **No.** First resolve child-process authorization, force-termination recovery, and Windows validation; then complete physical resize/scroll and flicker checks. The current evidence supports the buffer-isolation premise on one macOS Kitty version, but does not meet the full acceptance criteria.
+5. **What platform limits were found?** The Unix child-launch path now removes inherited Kitty Remote Control variables; hostile same-user socket discovery is not ruled out. Kitty lifecycle still needs recovery after force termination. Windows CI failed on geometry assumptions and Windows itself remains unvalidated.
+6. **Can implementation proceed into CSharpFar?** **No.** First resolve force-termination recovery and Windows validation; then complete physical resize/scroll and flicker checks. If hostile same-user child processes are in scope, establish stronger authorization than environment scrubbing plus socket-only access. The current evidence supports the buffer-isolation premise on one macOS Kitty version, but does not meet the full acceptance criteria.
 
 ## References
 
