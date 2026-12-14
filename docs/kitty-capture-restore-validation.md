@@ -1,256 +1,175 @@
 # Kitty Capture/Restore macOS validation
 
-**Result: not accepted for production use.** The current macOS Kitty installation
-could not start, so none of the real Kitty/CSharpFar interaction scenarios ran.
-The source and unit-test findings below are not substitutes for that acceptance
-run. Keep `application.kittyScreenCaptureEnabled` disabled by default.
+**Recommendation: keep Capture/Restore disabled by default; the implementation is not production-ready.** Kitty 0.51.1 now launches and the supported, stable-geometry path passed live tests in the Release CSharpFar app. The run also reproduced output corruption after resize reflow (P0) and a stale popup after a long, fast command paste at 80×24 (P2). The opt-in setting remains `false` by default.
 
 ## Test environment
 
 | Item | Observed value |
 | --- | --- |
 | Date | 2026-12-14 (Europe/Madrid) |
-| macOS | 27.2.1, build 26B131 |
-| Architecture | Apple Silicon, arm64 |
-| Kitty | 0.49.2, Homebrew cask |
-| .NET SDK | 10.0.400; MSBuild 18.9.6 |
-| .NET runtime | 10.0.11 |
-| Tested source commit | `ce88551de2b9c17b01fb9436dbe3a110aac52609` |
-| PR #58 merge commit | `eaa6132d0409f4c174143b27ac6831ccce8c9184` (ancestor of tested commit) |
-| Pre-PR comparison commit | `e815d6a7ae358a6ed1f11f826794d3fa3182a3bb` (not run) |
+| macOS | 27.2.1, build 26B131, arm64 |
+| Kitty | 0.51.1, Homebrew cask; upgraded from 0.49.2 for this validation |
+| .NET SDK / runtime | 10.0.400 / 10.0.11 |
+| CSharpFar code under test | `ce88551de2b9c17b01fb9436dbe3a110aac52609` |
+| PR #58 merge | `eaa6132d0409f4c174143b27ac6831ccce8c9184` (ancestor of tested code) |
+| Pre-PR comparison | `e815d6a7ae358a6ed1f11f826794d3fa3182a3bb` |
+| Validation branch | `codex/kitty-capture-restore-macos-validation` |
 
-The working tree was clean before this validation. A private temporary directory
-was prepared with mode `0700`, a copied CSharpFar Release host, a portable test
-settings file (`kittyScreenCaptureEnabled: false`), a Kitty config directory,
-and the reviewed `csharpfar_viewport.py` helper. The intended Kitty command used
-`--config NONE`, `pixel_scroll=no`, `allow_remote_control=socket-only`, a
-temporary Unix socket path, and a 120x40 viewport. No user Kitty configuration
-was edited and global `allow_remote_control=yes` was not enabled. The Kitty
-socket was never created, and the helper never ran.
+Kitty was verified with `codesign --verify --deep --strict` and Gatekeeper assessment after upgrade. Tests ran against copied macOS Release apphosts in portable mode, with separate temporary settings for `kittyScreenCaptureEnabled: false` and `true`. Kitty used `--config NONE`, `allow_remote_control=socket-only`, a dedicated Unix socket per test instance, and `pixel_scroll=no` except in the explicit pixel-scroll refusal test. Kitty was launched with an allowlisted environment. No permanent Kitty configuration was changed and global `allow_remote_control=yes` was not enabled. The reviewed read-only `csharpfar_viewport.py` helper was installed in the temporary Kitty config directory.
 
-## Startup blocker
+The temporary validation directory and Kitty config directory were mode `0700`. Kitty created the test socket as owner `501`, mode `0755` (`srwxr-xr-x`); group/other have no write permission, and the private parent prevents traversal. These observations apply to the temporary socket only. Raw captures and timing samples remain in the local temporary test directory and are not committed because they contain machine paths. No confidential terminal data was used.
 
-The Kitty process did not reach a window:
+Kitty’s native window could not be opened through the computer-use interface, and `screencapture -l` could not capture it. No screenshots are attached. Physical screen comparisons use Kitty `get-text` and the read-only helper capture, including ANSI attributes, spaces, wrap markers, cursor metadata, geometry, alternate-screen state, and scroll offset.
 
-- Launching the installed executable directly exited with status 134. The
-macOS crash report records `SIGABRT` in `RegisterApplication` before Kitty
-created its UI window.
-- `open -na /Applications/kitty.app` returned `kLSNoExecutableErr`.
-- `codesign --verify --deep --strict --verbose=2 /Applications/kitty.app`
-  reported an invalid signature; `spctl --assess` reported an internal code
-  signing error.
-- The computer-use interface also refused access to the Kitty application.
+## Checks performed
 
-No Gatekeeper or code-signing checks were bypassed. Repair the installed Kitty
-application from its trusted distribution, then repeat the live checks below.
+The following checks ran against the actual CSharpFar macOS Release apphost inside Kitty 0.51.1. The Kitty integration executable itself was not run on macOS; CI results below were supplied by the requester and were not rerun.
 
-## Local automated verification
-
-| Check | Result | Evidence |
+| Scenario | Result | Evidence |
 | --- | --- | --- |
-| macOS Release host build | **Passed** | `dotnet build src/CSharpFar.Host.MacOs/CSharpFar.Host.MacOs.csproj -c Release --no-restore --disable-build-servers -m:1`; 0 warnings, 0 errors |
-| Kitty transport, snapshot and reply-router tests | **Passed** | 24/24 filtered tests in `CSharpFar.Console.Ansi.Tests` |
-| Application hidden-surface tests | **Passed** | 45/45 filtered `ApplicationUiSurfaceTests` |
-| Screen renderer tests | **Passed** | 31/31 filtered `ScreenRendererTests` |
-| Kitty integration harness on this Mac | **Blocked** | Requires a running Kitty instance; no live socket/window was available |
-| GitHub Actions reported in the task | **Not rerun** | Linux, Windows and macOS CI results were supplied by the requester; Linux Kitty integration is synthetic and does not establish macOS UI acceptance |
+| Capture enabled: hidden mode, history matches, colored multi-line underlay | **Passed** | Popup displayed over existing main-buffer output; helper capture after Escape matched all serialized physical rows outside the command-line row. |
+| Prompt text and cursor while popup is open/closed | **Passed** | Current command text remained in the managed row; Escape closed the popup while retaining the typed text. Kitty cursor metadata was read before and after. |
+| Popup open, one-match shrink, Backspace re-expansion, Escape close | **Passed** | Repeated 100 times at 120×40; observed match counts `2 → 1 → 2 → 0`. |
+| 100 open/update/close cycles at 80×24 | **Passed** | Five warmups plus 100 measured live-app cycles; no timeout, restore refusal, or changed physical rows outside the prompt in the recorded run. |
+| 100 open/update/close cycles at 120×40 | **Passed** | Five warmups plus 100 measured cycles; Kitty capture showed exact equality outside the prompt after each close. A second 100-cycle run also included Backspace re-expansion with the same result. |
+| 100 open/update/close cycles at 200×60 | **Passed** | Five warmups plus 100 measured live-app cycles; exact serialized screen equality outside the prompt. |
+| Repeated-cycle artifact accumulation | **Passed for stable geometry** | No frame or row differences accumulated in the three stable-geometry cycle runs. This does not cover resize/reflow. |
+| Enter, selection, Delete, Backspace, no matches | **Passed** | Enter retained existing completion semantics; Delete removed the selected history record; Backspace updated matches; a no-match suffix closed the popup without changing other rows. |
+| Ctrl+O while popup is open; external command at 120×39 | **Passed** | Panels returned without a frame artifact; ordinary external command output was not contaminated in the observed 120×39 case. |
+| External command after long fast paste at 80×24 | **Failed (P2)** | Reproduced below: popup frame remained after the command returned. |
+| Capture disabled, visible-panel completion | **Passed** | Ordinary visible-panel history completion remained available in the live CSharpFar app. |
+| Capture disabled, hidden-mode completion | **Passed (safe suppression)** | No popup was drawn when physical Capture was unavailable. The pre-PR control displayed a popup but could not restore the buffer, so restoring that behavior would reintroduce screen corruption. |
+| Pre-PR hidden-mode control at `e815d6a` | **Failed as a correct-restoration baseline** | Popup appeared; after Escape its frame remained physically recorded over the main buffer. |
+| `pixel_scroll=yes` | **Passed (safe refusal)** | Kitty reported pixel scrolling; CSharpFar did not draw the popup, and physical rows outside the prompt stayed identical. |
+| Scrollback while popup is open; return without input | **Passed** | After 240 output lines, Kitty reported `scrolled_by=251`; scrolling to the top remained there for two seconds, and a Remote Control scroll-to-end returned to the bottom. |
+| Return from scrollback by typing; first key preservation | **Passed** | The first typed `x` was present in the prompt after returning to the bottom; no-match completion did not consume it. |
+| Up, Down, Escape, Enter, Ctrl+O after scrollback | **Passed** | Each input returned to the bottom and was handled by CSharpFar; Ctrl+O returned to the panel alternate screen. |
+| Shift/Alt/Ctrl individual press and release; mouse selection in scrollback | **Not tested** | No physical mouse automation was available. |
+| Background panel refresh while scrolled | **Not tested** | No automatic bottom return was observed during the two-second scroll check; a controlled panel-refresh-under-scroll test was not performed. |
+| Width reflow with popup open | **Failed (P0)** | Reproduced below. |
+| Height-only, simultaneous, rapid resize, maximize/restore, resize during popup update, resize while scrolled | **Not tested** | The width reflow failure is already sufficient to block production acceptance. |
+| Standard/256/TrueColor ANSI, defaults, bold/dim/italic/underline/reverse; Cyrillic, Spanish ñ, combining `é`, CJK `界`, box drawing, OSC 8 hyperlink | **Passed for tested fixture** | Exact ANSI physical-screen serialization was restored outside the prompt. Only a single underline style was exercised live. |
+| Tab character | **Passed (safe refusal)** | Kitty’s capture included a literal tab; the popup was refused before drawing and the physical underlay remained identical outside the prompt. |
+| Composite ZWJ emoji `👩‍💻` | **Passed (safe refusal)** | Capture included the format character; the popup was refused before drawing and the physical underlay remained identical outside the prompt. |
+| Other emoji, underline styles 0–5, full-width rows, all wrap positions, empty/trailing-space combinations | **Not tested** | Parser/source coverage is not treated as proof of physical Kitty restoration. |
+| Fast typing, held keys, large paste under CPU load, concurrent resize/capture, unavailable socket, delayed/unexpected replies | **Not tested** | The long 80×24 paste case below was tested without injected CPU or socket faults. |
+| CPR synchronization failure / timeout during stable cycles | **Passed in measured cycles** | No CPR/Remote Control timeout occurred in the 100-cycle runs. Internal parser and CPR synchronization time were not instrumented separately. |
+| macOS Terminal.app, SwiftTerm GUI host, other ANSI terminals, Windows Terminal/classic Console | **Not tested** | No platform result is inferred from source or CI. |
+| Kitty screenshot | **Blocked** | Native-window screenshot access was denied; Kitty API captures were used instead. |
 
-The first sandboxed testhost attempt was denied permission to bind its local
-loopback port. The same targeted tests were rerun with local testhost permission
-and passed. No external network access was needed by those tests.
+### Live resize failure (P0)
 
-## Repeatable live fixture (pending Kitty repair)
+1. In Kitty 0.51.1 with Capture enabled, keep CSharpFar at the bottom of the main buffer and print 12 colored rows of 100 columns so they fit at 120 columns.
+2. Hide the panels, open the two-match completion popup, and change the Kitty window width from 120 to 80 cells while leaving height unchanged.
+3. The popup frame wrapped during Kitty reflow. Escape did not remove it; duplicate prompt fragments appeared.
+4. Resize back to 120 columns. The captured scrollback contained only 8 of the original 12 fixture rows, with popup frame glyphs in scrollback.
 
-Run only in the disposable Kitty instance described above. Keep the fixture
-strings below as terminal output; do not substitute private command history or
-confidential data.
+This is actual content loss and stale-frame residue. `TerminalSurfaceController.BeginHiddenResize()` invalidates the lease because its saved coordinates refer to the old geometry. Kitty reflows wrapped lines and provides no stable cell lineage to map the old snapshot to the new screen. Restoring those coordinates can overwrite unrelated output; clearing the whole display is not an acceptable workaround. A safe fix needs an overlay outside the reflowing main buffer or a Kitty API that provides stable cell mapping and a verified post-reflow transaction. Keep Capture/Restore disabled for sessions where resize may occur.
 
-1. In CSharpFar, execute two commands with the same `printf 'kitty-capture-…'`
-   prefix so completion has multiple history matches.
-2. Print the style and text fixture:
+### Long paste failure (P2)
 
-   ```sh
-   printf '\033[31mANSI red\033[0m | \033[38;5;202m256 orange\033[0m | \033[38;2;12;34;56mRGB\033[0m\n'
-   printf '\033[1;2;3;4;7mstyles\033[0m Кириллица español ñ e\u0301 界 ── 👩‍💻\n'
-   printf '\033]8;;https://example.test\033\\hyperlink\033]8;;\033\\\t tab\n\nspaces:     end\n'
-   for i in $(seq 1 240); do printf '%03d long scrollback fixture: abcdefghijklmnopqrstuvwxyz\n' "$i"; done
-   ```
+1. Use Kitty at 80×24 with Capture enabled and `pixel_scroll=no`.
+2. Seed history with `sh /private/tmp/<test-dir>/simple-fixture.sh #kitty-long-a` and `sh /private/tmp/<test-dir>/simple-fixture.sh #kitty-long-b`.
+3. Hide panels and send `sh /private/tmp/<test-dir>/simple-fixture.sh` plus Enter as one fast Kitty `send-text` burst.
+4. The child command completes and prints its fixture output. Kitty `get-text` and helper capture still show the completion frame in the main buffer after the prompt returns. Clearing the prompt and typing a new character does not remove the frame; the new `x` itself remains visible.
 
-3. Use Kitty's read-only `get-text` operation to save the full physical screen
-   immediately before opening completion, while it is open, and after closing
-   it. Compare parsed cell content outside the popup and command-line rows; do
-   not compare approximate text alone.
-4. Repeat the lifecycle matrix above at 80x24, 120x40 and 200x60. Run at least
-   100 popup cycles per size, then repeat resize, scrollback and output-format
-   cases. Record raw API responses only in the private test directory.
+A shorter relative-path burst passed; the long wrapped command reproduced the stale frame. The failure was reproduced in a live 80×24 window after the separate 100-cycle stable-geometry run. No source fix was made: a failed or ambiguous verification must not authorize replay of an unverified snapshot. The safe repair requires a verified overlay transaction that completes or cancels before child output begins, followed by a regression test for the wrapped-command case.
 
-These are reproducible pending steps, not completed live tests.
+## Terminal formats and synchronization limits
 
-## User interaction and lifecycle
+The positive fixture printed standard ANSI colors, 256-color and RGB text, default foreground/background, bold, dim, italic, single underline and reverse; Cyrillic, Spanish diacritics, a combining mark, CJK, box drawing and an OSC 8 hyperlink. The helper’s pre/post captures matched exactly outside the command-line row. The popup renderer did not approximate or rewrite those underlay rows in the tested case.
 
-All rows below require a live Kitty window. They are **Blocked**, not Passed.
+Kitty serialized a tab as a literal tab and a ZWJ emoji as a format character. Both were rejected before the popup changed cells. This is the safe outcome. Other emoji and Kitty width-policy combinations remain unproven: the snapshot parser uses a Unicode width table, and Kitty’s text response does not provide per-cell width metadata. Full-width rows, automatic wraps and every underline style were not exhaustively exercised.
 
-| Scenario | Result |
-| --- | --- |
-| Capture disabled and enabled settings in a running CSharpFar CLI | **Blocked** |
-| Seed command history with repeated prefixes; colored multiline terminal output | **Blocked** |
-| Hide panels with Ctrl+O; open, update and close the popup | **Blocked** |
-| Verify popup overlays existing output and leaves the current command line/cursor intact | **Blocked** |
-| Restore exact physical cells, colors, spaces, cursor and history after close | **Blocked** |
-| Popup shrink/grow, selection change, Escape, Enter, Delete and Backspace | **Blocked** |
-| No matches, Ctrl+O with popup open, external command, and application exit | **Blocked** |
-| 100 consecutive real open/update/close cycles and accumulated artifacts | **Blocked** |
-| Kitty API before/after physical-screen comparison and screenshots | **Blocked**; no Kitty window existed, so no screenshot is attached |
+The stable-geometry runs recorded zero API timeouts and zero observed restore failures. This does not prove behavior with delayed replies, external output racing between Capture/Restore, CPU pressure, or socket loss. CPR synchronization itself and internal snapshot parsing were not separately timed. The first key after the tested scrollback return was preserved; individual modifier press/release and mouse selection were not tested.
 
-Fake-driver tests cover guarded open/update/remove, preservation of the live
-prompt, stale-output refusal and scroll detachment. They do not prove physical
-macOS Kitty restoration.
+## Performance
 
-## Scrollback and resize
+Each value is in milliseconds. Each size used five warmup cycles followed by 100 live CSharpFar measurements. `open`, `update`, and `close` are Kitty API-observed end-to-end transitions initiated through the running application; they include Kitty CLI/process/API and polling overhead. `full cycle` is open → one-match update → close. This is not a microbenchmark of parser or CPR internals.
 
-| Scenario | Result |
-| --- | --- |
-| Scroll history while popup is open; return to bottom without input | **Blocked** |
-| Return to bottom by meaningful keyboard input and preserve that first key | **Blocked** |
-| Up, Down, Escape, Enter and Ctrl+O after scrolling | **Blocked** |
-| Shift, Alt and Ctrl press/release; mouse selection in scrollback | **Blocked** |
-| Background panel refresh while scrolled | **Blocked** |
-| Inspect main buffer for popup residue after logical close | **Blocked** |
-| `pixel_scroll=yes` live refusal | **Blocked**; unit tests verify the decoded state is not considered safe |
-| Width/height changes, simultaneous/rapid resize, maximize/restore | **Blocked** |
-| Resize during scrollback, popup opening or popup update | **Blocked** |
+| Size | Phase | Min | Median | p95 | p99 | Max |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80×24 | Open | 40.375 | 41.834 | 44.265 | 46.450 | 48.244 |
+| 80×24 | Update | 122.910 | 146.046 | 152.184 | 154.600 | 171.582 |
+| 80×24 | Close/Restore | 85.997 | 87.972 | 96.112 | 143.817 | 149.032 |
+| 80×24 | Full cycle | 254.701 | 275.959 | 290.023 | 338.830 | 340.441 |
+| 120×40 | Open | 42.305 | 43.923 | 45.949 | 54.365 | 54.646 |
+| 120×40 | Update | 130.036 | 133.724 | 138.255 | 139.280 | 141.249 |
+| 120×40 | Close/Restore | 41.411 | 42.832 | 46.624 | 47.719 | 49.083 |
+| 120×40 | Full cycle | 216.377 | 220.499 | 228.715 | 231.505 | 233.525 |
+| 200×60 | Open | 40.568 | 42.174 | 44.900 | 46.189 | 49.752 |
+| 200×60 | Update | 196.688 | 200.916 | 224.911 | 236.147 | 237.670 |
+| 200×60 | Close/Restore | 86.686 | 89.106 | 97.481 | 101.506 | 108.561 |
+| 200×60 | Full cycle | 326.201 | 332.885 | 360.726 | 365.554 | 370.771 |
 
-**Resize limitation found by source review (P2):** on hidden-mode resize,
-`TerminalSurfaceController.BeginHiddenResize()` invalidates the active guarded
-popup lease. Invalidation drops the saved lease, after which the resize path
-calls `RemoveHiddenOverlay()`; there is no longer a lease from which to restore
-the popup cells. This correctly prevents replaying coordinates after Kitty has
-reflowed the buffer, but it can leave old popup cells visible. It does not meet
-the requested no-residue resize criterion.
+Separate Kitty Remote Control round trips, also five warmups plus 100 calls:
 
-The saved snapshot is a cell-coordinate view of the old geometry. Kitty reflows
-wrapped lines when dimensions change, so the old row/column coordinates do not
-identify the same shell content afterwards. Restoring those coordinates can
-overwrite unrelated text. A reliable fix needs an overlay owned outside the
-reflowing main cell buffer, or a terminal API that supplies stable cell lineage
-and a verified post-reflow restore transaction. The current snapshot/lease
-design cannot guarantee both exact restoration and no stale popup cells during
-resize. Do not repair this by clearing the full screen.
+| Size | Operation | Min | Median | p95 | p99 | Max |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80×24 | Viewport state | 19.333 | 19.897 | 20.832 | 23.046 | 23.440 |
+| 80×24 | Screen capture | 19.278 | 20.237 | 22.914 | 23.624 | 24.044 |
+| 80×24 | `get-text` | 19.094 | 19.785 | 20.362 | 20.963 | 21.334 |
+| 120×40 | Viewport state | 20.027 | 20.945 | 23.548 | 23.975 | 24.285 |
+| 120×40 | Screen capture | 20.040 | 21.052 | 22.059 | 25.629 | 28.334 |
+| 120×40 | `get-text` | 19.596 | 20.579 | 22.714 | 23.458 | 24.082 |
+| 200×60 | Viewport state | 19.566 | 20.028 | 20.691 | 21.359 | 21.832 |
+| 200×60 | Screen capture | 19.422 | 20.314 | 22.695 | 24.416 | 24.828 |
+| 200×60 | `get-text` | 19.170 | 19.843 | 20.961 | 23.690 | 29.410 |
 
-## Terminal-output format coverage
+Snapshot parsing, CPR output synchronization, and app-internal user-input latency were not independently instrumented. The measured transitions above include input handling and are the available end-to-end latency evidence. No explicit production latency target was found in the relevant IDD specs.
 
-This table describes parser/source behavior only. None of the rows was restored
-in a live Kitty window. `Safe refusal` means parsing or lease creation rejects
-the snapshot before the renderer draws the popup.
-
-| Output | Source/unit evidence | Live result |
-| --- | --- | --- |
-| Standard ANSI foreground/background; default colors | SGR state and 39/49 reset are parsed | **Not tested** |
-| 256-color palette and TrueColor RGB | Extended 38/48/58 forms with byte-range components are parsed | **Not tested** |
-| Bold, dim, italic, underline, reverse; underline styles 0–5 | Supported SGR state/reset codes | **Not tested** |
-| Cyrillic, precomposed Spanish accents, common combining marks, CJK | Basic code points, combining attachment and a hard-coded wide-character table are parsed | **Not tested**; table is not cross-checked against Kitty's actual cell-width result |
-| Emoji modifiers and regional-indicator pairs | Some known wide sequences are parsed | **Not tested** |
-| Composite ZWJ emoji, text variation selector, unsupported marks/format characters | **Safe refusal** in parser for these forms | **Not tested physically** |
-| Box drawing | Ordinary printable code points use the width table | **Not tested** |
-| OSC 8 hyperlinks | OSC 8 URI is parsed; control characters in URI are rejected; a unit test covers restore serialization | **Not tested** |
-| Tabs and unsupported control/escape sequences | **Safe refusal** when present in the text serialization | **Not tested physically** |
-| Empty rows; implicit blanks vs explicit spaces | Represented separately; a unit test checks the distinction | **Not tested** |
-| Full-width rows and automatic wraps | Popup regions touching a marked wrapped row, a preceding wrapped row, a wide-cell boundary or a right-edge cursor are rejected | **Not tested physically** |
-
-The decoder refuses unknown escape sequences before draw. However, the current
-Unicode width table is an approximation: Kitty does not return per-cell width
-metadata in the text payload, and the client does not independently verify each
-decoded cell width before its first draw. A post-draw mismatch can refuse commit
-or restoration only after terminal cells have already been changed. Exact
-Unicode-width safety therefore remains unproven for every configured Kitty
-width policy and Unicode sequence.
-
-## Synchronization and performance
-
-| Check | Result |
-| --- | --- |
-| Fast typing, held keys, large paste, CPU load | **Blocked** |
-| Resize concurrent with capture/restore | **Blocked** |
-| Temporarily unavailable socket; delayed/unexpected replies | **Blocked** |
-| External output between capture and restore | **Blocked** |
-| No second stdin reader and private CPR separated from user input | **Passed in targeted unit tests/source review**, not live-tested |
-| Failed/ambiguous CPR cannot authorize a later restore | **Passed in targeted unit tests/source review**, not live-tested |
-| 80x24 / 120x40 / 200x60 real application timings | **Not measured** |
-
-No local min/median/p95/p99/max, timeout count or restore-refusal count is
-reported because a real application session never started. Do not use CI
-synthetic screen timings as real-app measurements.
-
-The implementation applies a 100 ms timeout per ordinary Remote Control
-request, a 500 ms timeout for the explicit scroll-to-bottom request, and a
-16,000,000-byte response limit. These are code limits, not measured macOS
-latencies. A popup frame can make several serial socket requests, so end-to-end
-latency may exceed one request timeout.
-
-## Security review
+## Remote Control security review
 
 | Area | Result |
 | --- | --- |
-| Socket and parent-directory mode/owner | **Blocked**; the temporary parent directory was mode `0700`, but Kitty never created its socket |
-| Exact window selection | **Source-reviewed**; requests match the supplied window ID and compare ID, creation time, geometry and screen state across the transaction. This is client-side isolation, not server authorization |
-| Socket substitution/owner validation | **Finding**; the client accepts `KITTY_LISTEN_ON` as a path and does not verify socket owner, mode, parent permissions or server identity before connecting |
-| Multiple Kitty instances / foreign-window access | **Not tested live**; matching an ID does not restrict what an authorized socket client can ask Kitty to do |
-| Child process access | **Finding (P1 for untrusted commands)**; external commands use `ProcessStartInfo` with inherited environment. They receive Kitty's `KITTY_LISTEN_ON`/`KITTY_WINDOW_ID` when present. Under `socket-only`, a child with the socket path can issue other Kitty Remote Control commands |
-| Screen data in diagnostic logs | **Source-reviewed**; failure messages use stage/reason and exception type, not captured text |
-| Request/response bounds | **Source-reviewed**; default 100 ms request timeout and 16 MB response cap, with 500 ms for scroll control |
-| Password-scoped authorization | **Available in Kitty, not implemented in CSharpFar**; see below |
-| Dedicated socket-pair isolation | **Not implemented**; no such descriptor isolation is used by this client |
+| Test socket path permissions | **Passed for the isolated test** — private parent directory was `0700`; socket owner was the current user and group/other lacked write permission. Production Kitty socket paths still require operator validation. |
+| Window identity | **Source-reviewed and live exercised** — requests match the window ID; the client compares creation timestamp, geometry and screen state through the transaction. This is client-side targeting, not server authorization. |
+| Socket substitution / owner validation | **Candidate (not confirmed exploitable)** — `KITTY_LISTEN_ON` is accepted as an environment-provided Unix path without checking socket owner/mode, parent permissions or server identity. The opt-in feature defaults off and the test path was private. |
+| Remote Control scope | **Finding / production limitation** — `socket-only` does not provide least privilege or an action allowlist. No password-scoped authorization or Kitty-side authorizer is implemented. |
+| Child-process inheritance | **Confirmed in the live test** — a harmless external shell checked only whether Kitty variables existed, then issued read-only `get-text` to its parent Kitty socket with output discarded. The command could access the broad socket-only endpoint. |
+| Diagnostic content | **Source-reviewed** — error/status construction uses stages, reasons and exception types rather than captured terminal text. The application ignores Kitty `ls` environment fields and does not log the raw response. Do not dump full `ls` responses in diagnostics because they contain window environment data. |
+| Request bounds | **Source-reviewed** — 100 ms timeout for ordinary requests, 500 ms for explicit scroll, and a 16,000,000-byte response cap. |
+| Multiple Kitty instances | **Partially tested** — test instances used distinct sockets. An explicit unauthorized cross-instance/window access attempt was **Not tested**. |
 
-Kitty's official documentation says `socket-only` accepts socket requests
-unconditionally. It also documents `allow_remote_control=password`, action
-allowlists and a custom `is_cmd_allowed` authorization script that can inspect a
-request payload ([remote-control authorization](https://sw.kovidgoyal.net/kitty/remote-control/),
-[Kitty configuration](https://sw.kovidgoyal.net/kitty/conf/)). This is a viable
-server-side direction, but it is not a drop-in setting: CSharpFar currently
-sends unauthenticated protocol requests and invokes a custom `kitten`. A secure
-implementation would need an encrypted password-capable client, a Kitty-side
-authorizer that permits only the required `ls`, `get-text`, exact
-`csharpfar_viewport.py` state/capture operation and constrained
-`scroll-window` payloads, plus secret handling that does not hand the password
-to child processes. Kitty's password protocol uses `KITTY_PUBLIC_KEY` and
-authenticated encryption ([remote-control protocol](https://sw.kovidgoyal.net/kitty/rc_protocol/)).
-Do not treat removal of environment variables alone as an authorization
-boundary.
+Kitty documents password-scoped authorization and `is_cmd_allowed` scripts. A production solution should authorize only the required metadata, `get-text`, the exact read-only helper operation, and a constrained scroll request. It also needs to prevent launched child commands from inheriting access to the broad Remote Control socket, or move the client to a dedicated restricted descriptor/channel. Removing environment variables alone is not server-side authorization.
 
-## Regression comparison
+## Regression comparison and automated evidence
 
-| Platform/path | Result |
+| Path | Result |
 | --- | --- |
-| Kitty with Capture/Restore disabled, real CSharpFar CLI | **Blocked** |
-| Visible-panel completion and history | **Not tested interactively**; application fake-driver tests passed |
-| Hidden ANSI terminal without physical capture | **Passed by fake-driver contract tests** for the current safe suppression behavior; no real ANSI terminal run |
-| Pre-PR `e815d6a` vs post-PR behavior | **Not tested at runtime** |
-| macOS Terminal.app | **Not tested** |
-| CSharpFar macOS SwiftTerm host | **Not tested against this checkout**; the already-running GUI is not the Release CLI under test |
+| Current macOS Release host build | **Passed** — 0 warnings, 0 errors on the tested source commit. |
+| Targeted Kitty transport/snapshot/reply-router tests | **Passed** — 24/24. |
+| `ApplicationUiSurfaceTests` | **Passed** — 45/45. |
+| `ScreenRendererTests` | **Passed** — 31/31. |
+| GitHub Actions | **Not rerun** — the requester reported Windows/Linux/macOS unit jobs and Linux Kitty integration passing. |
+| macOS run of `tools/KittyCaptureRestore.Integration` | **Not tested** — direct live CSharpFar app tests were used instead. |
+| Capture off, visible mode | **Passed** — live visible-panel completion remained functional. |
+| Capture off, hidden mode vs pre-PR | **Passed with safe suppression** — current code does not draw an unrestorable popup. The pre-PR control did draw one but Escape left it physically over the main screen. No correctly restored pre-PR hidden popup behavior was found to recover. |
+| macOS Terminal.app / SwiftTerm GUI | **Not tested** |
 | Other ANSI terminals | **Not tested** |
 | Windows Terminal / classic Windows Console | **Not tested** |
 
-Source comparison shows the pre-PR hidden path attempted current-viewport capture
-and overlay rendering even though the ANSI driver returns empty capture cells and
-has a no-op restore. That older path cannot be called a correct restoration
-baseline. PR #58 intentionally suppresses hidden completion when neither
-physical capture nor the guarded Kitty backend is available; history navigation,
-editing and execution remain separate from that popup. The product default for
-Kitty Capture/Restore remains `false`.
+## Defects, fixes, and readiness
 
-## Defects, fixes and recommendation
+No source-code changes were made. The P0 reflow case needs a different overlay ownership or stable post-reflow cell identity; replaying the old snapshot or clearing the screen would be unsafe. The P2 long-paste case remains a live, reproducible stale-frame defect. A local change must first identify the exact failed transaction stage and prove that any restore is based on a freshly verified screen; the failure path must not use an unverified snapshot.
 
-No code fix was made: Kitty did not start, so there was no reproducible live
-terminal defect to patch safely. The report records two unresolved product
-risks: popup residue after a resize invalidates the lease, and child commands
-inherit access to Kitty's broad socket-only Remote Control endpoint. A
-password-scoped Kitty authorization client/authorizer and a resize-safe
-terminal-owned overlay are required before production acceptance.
+**Can this feature be used safely now?** Only for cautious experiments in a private, trusted Kitty instance with `pixel_scroll=no`, no resize/reflow, and trusted shell commands. It is not safe for general production use because resize can lose unrelated output, long fast paste can leave popup cells, and child commands can reach an unrestricted socket-only Remote Control endpoint.
 
-**Readiness:** not production-ready. The guarded feature remains opt-in and
-should not be enabled by default. It should only be used experimentally in a
-disposable, trusted Kitty instance with `pixel_scroll=no`, with the understanding
-that resize/reflow and broad Remote Control authorization are unresolved. Full
-macOS acceptance still requires the live scenario, 100-cycle, output-format,
-scrollback, resize, security and performance matrices after Kitty startup is
-repaired.
+**Are there regressions with Capture disabled?** Visible completion passed. Hidden completion is suppressed safely; the pre-PR hidden popup did not restore correctly, so enabling that old behavior would reintroduce screen damage. Other terminal hosts were not tested.
+
+**Can it be enabled by default?** No. Keep `application.kittyScreenCaptureEnabled` false.
+
+**What is needed for production readiness?** A resize-safe overlay or verifiable post-reflow transaction; a regression-tested fix for the long wrapped paste case; server-side least-privilege Remote Control authorization and child-process isolation; broader Unicode/wrap coverage; the remaining input, mouse, scrollback and platform regression matrix; and agreed latency targets. No release or merge was performed.
+
+### Reproducible live fixture
+
+Use only a disposable Kitty instance with a private socket, `allow_remote_control=socket-only`, `pixel_scroll=no`, the reviewed `csharpfar_viewport.py` helper, and a portable CSharpFar copy. Seed two commands with the same prefix, then print this benign fixture before hiding panels:
+
+```sh
+printf '\033[31mANSI red\033[0m | \033[38;5;202m256 orange\033[0m | \033[38;2;12;34;56mRGB\033[0m | default fg/bg\n'
+printf '\033[1mbold\033[0m \033[2mdim\033[0m \033[3mitalic\033[0m \033[4munderline\033[0m \033[7mreverse\033[0m\n'
+printf 'Cyrillic Кириллица, español ñ, combining é, CJK 界, box ──\n'
+printf '\033]8;;https://example.test\033\\hyperlink\033]8;;\033\\ tab follows\n'
+```
+
+Capture the hidden main-screen state with the read-only Kitty helper immediately before opening completion, while it is open, and after Escape. Compare exact ANSI cell serialization outside the managed prompt row. Repeat open → type a matching character → Backspace → Escape for 100 cycles at each requested terminal size. For the long-paste defect, use two matching absolute-path history entries whose command line exceeds 80 columns, then paste the matching wrapped command and Enter in one burst. For resize, use 100-column colored rows that reflow when changing the window from 120 to 80 columns. Never clear the full display to hide a restoration failure.
