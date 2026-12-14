@@ -103,6 +103,8 @@ public sealed class KittyCaptureTests
 
     [Theory]
     [InlineData("\x1b[2J")]
+    [InlineData("\x1b]52;c;Zm9v\a")]
+    [InlineData("tab\tcharacter")]
     [InlineData("\x1b[38m")]
     [InlineData("\x1b[38;2;999;0;0m")]
     [InlineData("x\u200dy")]
@@ -126,6 +128,20 @@ public sealed class KittyCaptureTests
         Assert.DoesNotContain("https://", frame);
         Assert.DoesNotContain(capturedCursor, frame);
         Assert.DoesNotContain("\x1b[?1049", frame);
+    }
+
+    [Fact]
+    public void AlternateCellComparisonAllowsDroppedLinksAndBlankEncodingButRequiresTextAndStyle()
+    {
+        var captured = KittyTextSnapshot.Parse(
+            "\x1b]8;;https://example.test\x1b\\A\x1b]8;;\x1b\\\r\n" + Cursor, 4, 2);
+        var displayed = KittyTextSnapshot.Parse("A   \r\n" + Cursor, 4, 2);
+        var changedText = KittyTextSnapshot.Parse("B   \r\n" + Cursor, 4, 2);
+        var changedStyle = KittyTextSnapshot.Parse("\x1b[31mA\x1b[0m   \r\n" + Cursor, 4, 2);
+
+        Assert.True(captured.SameVisualCells(displayed));
+        Assert.False(captured.SameVisualCells(changedText));
+        Assert.False(captured.SameVisualCells(changedStyle));
     }
 
     [Fact]

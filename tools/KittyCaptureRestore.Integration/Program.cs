@@ -5,6 +5,8 @@ using CSharpFar.Console.Models;
 
 if (args is ["snapshot-spike-windows", var reportPath])
     return SnapshotCompositionSpike.RunWindows(reportPath);
+if (args is ["snapshot-spike-exit-alt", .. var exitArgs])
+    return SnapshotCompositionSpike.RunAlternateExitProbe(exitArgs.Contains("hold", StringComparer.Ordinal));
 if (Environment.GetEnvironmentVariable("CSF_SNAPSHOT_SPIKE") == "1")
     return await SnapshotCompositionSpike.RunKittyAsync();
 
