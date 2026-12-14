@@ -24,6 +24,27 @@ public sealed class KittyCaptureTests
         Assert.Throws<IOException>(() => KittyRemoteClient.DecodeWindowIdentity("[]", 7));
     }
 
+    [Theory]
+    [InlineData(0, false, false, false, true)]
+    [InlineData(1, false, false, false, false)]
+    [InlineData(0, true, false, false, false)]
+    [InlineData(0, false, true, false, false)]
+    [InlineData(0, false, false, true, false)]
+    public void ViewportHelperFailsClosed(int scrolled, bool pixels, bool animation, bool alternate, bool expected)
+    {
+        string json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            protocol = 1, id = 7, created_at = 42, columns = 80, lines = 24,
+            in_alternate_screen = alternate, scrolled_by = scrolled, pixel_scroll = pixels,
+            scroll_animation = animation, screen = expected ? "fixture" : null
+        });
+        var result = KittyRemoteClient.DecodeViewportState(json, 7, capture: true);
+        Assert.Equal(expected, result.IsAtBottom);
+        Assert.Throws<IOException>(() => KittyRemoteClient.DecodeViewportState(json, 8, capture: true));
+        if (expected)
+            Assert.Throws<IOException>(() => KittyRemoteClient.DecodeViewportState(json, 7, capture: false));
+    }
+
     [Fact]
     public void RestoreGuardRejectsConflictingOutputAndChangedIdentity()
     {

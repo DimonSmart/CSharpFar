@@ -113,11 +113,54 @@ internal sealed class KittyRemoteClient
         }
     }
 
+    // The helper must be installed explicitly in Kitty's config directory.
+    // No arbitrary path, arguments or other remote-control commands are accepted.
+    internal async Task<KittyViewportState> GetViewportStateAsync(bool capture, CancellationToken cancellationToken = default)
+    {
+        string json = await RequestAsync("kitten", new
+        {
+            match = _match, kitten = "csharpfar_viewport.py", args = new[] { capture ? "capture" : "state" }
+        }, cancellationToken).ConfigureAwait(false);
+        return DecodeViewportState(json, _windowId, capture);
+    }
+
+    internal static KittyViewportState DecodeViewportState(string json, int windowId, bool capture)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            int id = root.GetProperty("id").GetInt32();
+            int cols = root.GetProperty("columns").GetInt32();
+            int rows = root.GetProperty("lines").GetInt32();
+            var created = root.GetProperty("created_at");
+            int scrolled = root.GetProperty("scrolled_by").GetInt32();
+            if (root.GetProperty("protocol").GetInt32() != 1 || id != windowId ||
+                cols <= 0 || rows <= 0 || scrolled < 0 || created.ValueKind != JsonValueKind.Number)
+                throw new IOException("Invalid Kitty viewport helper metadata");
+            var state = new KittyViewportState(
+                new(id, created.GetRawText(), cols, rows, root.GetProperty("in_alternate_screen").GetBoolean()),
+                scrolled, root.GetProperty("pixel_scroll").GetBoolean(),
+                root.GetProperty("scroll_animation").GetBoolean(), root.GetProperty("screen").GetString());
+            if ((capture && state.IsAtBottom) != (state.Screen is not null))
+                throw new IOException("Unexpected Kitty viewport helper screen");
+            return state;
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new IOException("Invalid Kitty viewport helper response");
+        }
+    }
+
     internal Task<string> GetTextAsync(CancellationToken cancellationToken = default) =>
         RequestAsync("get-text", new { match = _match, extent = "screen", ansi = true, cursor = true, wrap_markers = true }, cancellationToken);
 
     internal async Task ScrollToBottomAsync(CancellationToken cancellationToken = default) =>
         _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "end", null } }, cancellationToken).ConfigureAwait(false);
+
+    // Integration harness only; never used by the application's background render.
+    internal async Task ScrollToTopForTestAsync(CancellationToken cancellationToken = default) =>
+        _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "start", null } }, cancellationToken).ConfigureAwait(false);
 
     private async Task<string> RequestAsync(string command, object payload, CancellationToken cancellationToken)
     {
@@ -152,7 +195,7 @@ internal sealed class KittyRemoteClient
             // The only raw ESC after the prefix is the DCS terminator. JSON escapes control characters.
             if (response.Length < 2 || bytes[response.Length - 2] != 27 || bytes[response.Length - 1] != 92)
                 continue;
-            return DecodeResponse(Utf8.GetString(bytes, 0, checked((int)response.Length)), command is "get-text" or "ls");
+            return DecodeResponse(Utf8.GetString(bytes, 0, checked((int)response.Length)), command is "get-text" or "ls" or "kitten");
         }
     }
 

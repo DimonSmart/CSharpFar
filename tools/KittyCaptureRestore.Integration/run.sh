@@ -22,7 +22,10 @@ trap cleanup EXIT
 export CSF_KITTY_SYNTHETIC=1 CSF_KITTY_TEST_OUTPUT="$out"
 export CSF_KITTY_TEST_SOCKET="$tmp/kitty.sock" CSF_KITTY_TEST_COLS="$cols" CSF_KITTY_TEST_ROWS="$rows"
 rm -f "$out/exit-code" "$out/report.md"
-args=(--config NONE)
+export KITTY_CONFIG_DIRECTORY="$tmp/config"
+mkdir -p "$KITTY_CONFIG_DIRECTORY"
+cp tools/KittyCaptureRestore.Integration/csharpfar_viewport.py "$KITTY_CONFIG_DIRECTORY/"
+args=(--config NONE -o pixel_scroll=no)
 font="Menlo"
 if [[ "$(uname)" == Linux ]]; then
   args+=(-o linux_display_server=x11)

@@ -53,7 +53,12 @@ try
     Barrier();
     await client.ScrollToBottomAsync();
     var identity = await client.GetWindowIdentityAsync();
-    var baseline = await Capture();
+    var initial = await client.GetViewportStateAsync(capture: true);
+    if (!initial.IsAtBottom || initial.Identity != identity || initial.Screen is null)
+        throw new InvalidOperationException("Viewport helper did not identify the main screen bottom");
+    var baseline = KittyTextSnapshot.Parse(initial.Screen, cols, rows);
+    if (!baseline.SamePhysicalContent(await Capture()))
+        throw new InvalidOperationException("Atomic helper screen differs from native get-text");
     report.Add("- Synthetic baseline captured.");
 
     foreach (var size in new[] { (W: 24, H: 7), (W: 60, H: 14) })
@@ -63,21 +68,24 @@ try
         for (int i = 0; i < 105; i++)
         {
             var clock = Stopwatch.StartNew();
-            var original = await Capture();
+            var before = await client.GetViewportStateAsync(capture: true);
+            var original = KittyTextSnapshot.Parse(before.Screen ?? throw new InvalidOperationException("Unsafe capture"), cols, rows);
             if (!baseline.SamePhysicalContent(original))
                 throw new InvalidOperationException("Baseline differs before draw");
-            var lease = KittyOverlayLease.TryCreate(await client.GetWindowIdentityAsync(), i, true, original, region)
+            var lease = KittyOverlayLease.TryCreate(before.Identity, i, before.IsAtBottom, original, region)
                 ?? throw new InvalidOperationException("Synthetic region rejected");
             var draw = lease.Region;
             for (int y = draw.Y; y < draw.Y + draw.H; y++)
                 driver.WriteRawControl($"\x1b[{y + 1};{draw.X + 1}H\x1b[44;97m{new string('#', draw.W)}\x1b[0m");
             driver.WriteRawControl("\x1b[1;1H");
             Barrier();
-            var painted = await Capture();
-            if (!lease.TryCommit(await client.GetWindowIdentityAsync(), i, true, painted))
+            var afterDraw = await client.GetViewportStateAsync(capture: true);
+            var painted = KittyTextSnapshot.Parse(afterDraw.Screen ?? throw new InvalidOperationException("Unsafe post-draw capture"), cols, rows);
+            if (!lease.TryCommit(afterDraw.Identity, i, afterDraw.IsAtBottom, painted))
                 throw new InvalidOperationException("Draw escaped lease");
-            var current = await Capture();
-            if (!lease.TryBuildRestore(await client.GetWindowIdentityAsync(), i, true, current, out string? restore))
+            var beforeRestore = await client.GetViewportStateAsync(capture: true);
+            var current = KittyTextSnapshot.Parse(beforeRestore.Screen ?? throw new InvalidOperationException("Unsafe pre-restore capture"), cols, rows);
+            if (!lease.TryBuildRestore(beforeRestore.Identity, i, beforeRestore.IsAtBottom, current, out string? restore))
                 throw new InvalidOperationException("Restore rejected");
             driver.WriteRawControl(restore!);
             Barrier();
@@ -88,6 +96,46 @@ try
         times.Sort();
         report.Add($"- {cols}x{rows}, {size.W}x{size.H}: 100 cycles, p95 {times[94]:F2} ms.");
     }
+    // Generate real history, open a guarded popup, and detach its viewport.
+    // No restore may be issued until the original screen is verified again.
+    driver.WriteRawControl($"\x1b[{rows};1H" + string.Concat(Enumerable.Repeat("\r\nHISTORY", rows + 5)) + "\x1b[1;1H");
+    Barrier();
+    await client.ScrollToBottomAsync();
+    var atBottom = await client.GetViewportStateAsync(capture: true);
+    var originalScreen = KittyTextSnapshot.Parse(atBottom.Screen!, cols, rows);
+    var leaseForScroll = KittyOverlayLease.TryCreate(atBottom.Identity, 1000, atBottom.IsAtBottom, originalScreen, new KittyRegion(0, 1, 10, 2))
+        ?? throw new InvalidOperationException("Scroll test lease rejected");
+    driver.WriteRawControl("\x1b[2;1H##########\x1b[3;1H##########\x1b[1;1H");
+    Barrier();
+    var popup = await client.GetViewportStateAsync(capture: true);
+    var popupScreen = KittyTextSnapshot.Parse(popup.Screen!, cols, rows);
+    if (!leaseForScroll.TryCommit(popup.Identity, 1000, popup.IsAtBottom, popupScreen))
+        throw new InvalidOperationException("Scroll test draw failed");
+    await client.ScrollToTopForTestAsync();
+    var scrolled = await client.GetViewportStateAsync(capture: true);
+    if (scrolled.IsAtBottom || scrolled.ScrolledBy <= 0 || scrolled.Screen is not null ||
+        leaseForScroll.TryBuildRestore(scrolled.Identity, 1000, scrolled.IsAtBottom, popupScreen, out _))
+        throw new InvalidOperationException("Scrolled viewport accepted");
+    var stillScrolled = await client.GetViewportStateAsync(capture: false);
+    if (stillScrolled.ScrolledBy != scrolled.ScrolledBy)
+        throw new InvalidOperationException("Read-only helper moved the viewport");
+    await client.ScrollToBottomAsync();
+    var returned = await client.GetViewportStateAsync(capture: true);
+    if (!leaseForScroll.TryBuildRestore(returned.Identity, 1000, returned.IsAtBottom,
+        KittyTextSnapshot.Parse(returned.Screen!, cols, rows), out string? returnedRestore))
+        throw new InvalidOperationException("Returning to unchanged popup did not permit restoration");
+    driver.WriteRawControl(returnedRestore!);
+    Barrier();
+    if (!originalScreen.SamePhysicalContent(await Capture()))
+        throw new InvalidOperationException("Restoration after scrollback changed physical content");
+    report.Add("- Real scrollback: detached capture refused, no scroll caused by query, guarded restore verified after return.");
+    driver.EnterApplicationScreen();
+    Barrier();
+    var alternate = await client.GetViewportStateAsync(capture: true);
+    if (!alternate.Identity.AlternateScreen || alternate.IsAtBottom || alternate.Screen is not null)
+        throw new InvalidOperationException("Alternate screen capture accepted");
+    driver.LeaveApplicationScreen();
+    report.Add("- Alternate screen: capture refused.");
     exit = 0;
 }
 catch (Exception ex)
