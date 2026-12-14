@@ -36,7 +36,7 @@ internal static class SnapshotCompositionSpike
 
             void Barrier()
             {
-                Require(driver.TrySynchronizeOutput(), "CPR synchronization failed");
+                Require(driver.TrySynchronizeOutput(timeoutMilliseconds: 1000), "CPR synchronization failed");
             }
 
             async Task<string> Remote(params string[] args)

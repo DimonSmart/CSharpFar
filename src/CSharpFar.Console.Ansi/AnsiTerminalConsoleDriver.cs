@@ -310,8 +310,8 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
         _cursorVisible = visible;
     }
 
-    internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default) =>
-        _inputReader is UnixRawTerminalInputReader raw && raw.TrySynchronizeOutput(cancellationToken);
+    internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default, int timeoutMilliseconds = 100) =>
+        _inputReader is UnixRawTerminalInputReader raw && raw.TrySynchronizeOutput(cancellationToken, timeoutMilliseconds);
 
     void IGuardedTerminalOverlay.Configure(bool enabled) => _kittyOverlay.Configure(enabled,
         Environment.GetEnvironmentVariable("KITTY_WINDOW_ID"), Environment.GetEnvironmentVariable("KITTY_LISTEN_ON"));

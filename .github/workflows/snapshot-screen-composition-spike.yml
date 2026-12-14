@@ -5,7 +5,7 @@ on:
     paths:
       - '.github/workflows/snapshot-screen-composition-spike.yml'
       - 'tools/KittyCaptureRestore.Integration/**'
-      - 'src/CSharpFar.Console.Ansi/KittyTextSnapshot.cs'
+      - 'src/CSharpFar.Console.Ansi/**'
       - 'tests/CSharpFar.Console.Ansi.Tests/KittyCaptureTests.cs'
 permissions:
   contents: read

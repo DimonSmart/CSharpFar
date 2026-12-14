@@ -222,12 +222,12 @@ internal sealed class UnixRawTerminalInputReader : ConsoleInputReaderBase, IMous
     }
 
     // Must run on the same composition/input owner, not on a background reader.
-    internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default)
+    internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default, int timeoutMilliseconds = 100)
     {
         if (!_active || _disposed)
             return false;
         EnsureTerminalModeForRead();
-        return _terminalReplies.TrySynchronize(cancellationToken: cancellationToken);
+        return _terminalReplies.TrySynchronize(timeoutMilliseconds, cancellationToken);
     }
 
     private void EnsureTerminalModeForRead()

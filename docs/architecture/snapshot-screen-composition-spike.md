@@ -68,3 +68,7 @@ contain only synthetic fixture results.
 Do not enable the new approach in the application, alter durable product
 intent, or remove the old mechanism until the preservation gate is met.
 
+
+## Initial CI results (commit `72929e0`)
+
+[Run 49303267174](https://github.com/DimonSmart/CSharpFar/actions/runs/49303267174): all four builds passed. Windows stable-geometry/child probe passed. All three Kitty jobs stopped on CPR synchronization timeout (80x24 at cycle 51; 120x40 and 200x60 during fixture setup). This is not a buffer-preservation result for the full matrix. The probe now explicitly permits a 1-second CPR timeout on loaded runners; the production default stays 100 ms and ambiguous replies are still not retried. Recheck the latest commit before interpreting the result.
