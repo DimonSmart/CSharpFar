@@ -6,6 +6,7 @@ on:
       - '.github/workflows/snapshot-screen-composition-spike.yml'
       - 'tools/KittyCaptureRestore.Integration/**'
       - 'src/CSharpFar.Console.Ansi/KittyTextSnapshot.cs'
+      - 'tests/CSharpFar.Console.Ansi.Tests/KittyCaptureTests.cs'
 permissions:
   contents: read
 jobs:
@@ -31,6 +32,9 @@ jobs:
           echo "$RUNNER_TEMP/kitty-spike/bin" >> "$GITHUB_PATH"
       - name: Build
         run: dotnet build tools/KittyCaptureRestore.Integration -c Release
+      - name: Test snapshot parser and visual frame
+        if: matrix.viewport == '120x40'
+        run: dotnet test tests/CSharpFar.Console.Ansi.Tests -c Release --filter FullyQualifiedName~KittyCaptureTests
       - name: Run real Kitty snapshot experiment
         env:
           CSF_SNAPSHOT_SPIKE: '1'

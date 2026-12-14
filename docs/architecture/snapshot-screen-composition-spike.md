@@ -47,14 +47,15 @@ console using CREATE_NEW_CONSOLE.
 | Kitty width, height, rapid mixed resize | At 120x40, compare main-only control with alternate-active resize; check all fixture markers | Pending CI |
 | Kitty detached scrollback and child output | Capture refusal and history equality; inherited stdout | Pending CI |
 | Windows actual driver capture/write/alternate | 100 cycles at actual console geometry, exact cell equality; inherited stdout | Pending CI |
-| Windows resize/reflow and native scrollback | Not automated yet | Not verified |
+| Windows resize (120x40, width/height/mixed) | Native console API resize; compare visible cells with control; requires sufficient desktop geometry | Pending CI |
+| Windows native scrollback | Not automated yet | Not verified |
 | macOS Kitty 0.51.1 physical UI | Run the same probe locally | Not verified |
 | Long paste + Enter, interactive child, visual flicker | Requires live integration/interactive validation | Not verified |
 
 The CI workflow runs only the experiment. Its success is necessary but not
 sufficient to approve integration. In particular Windows Terminal and macOS
-Kitty require native verification, and the Windows resize comparison is
-still outstanding. Rapid resize measures the sequence of requested sizes,
+Kitty require native verification, and full Windows scrollback preservation is
+still outstanding. Native console resize tests compare visible cells, not Windows Terminal reflow. Rapid resize measures the sequence of requested sizes,
 not a guarantee that every intermediate event was delivered. Timing includes
 CPR and is reported, not used as a shared-runner performance threshold.
 
@@ -66,3 +67,4 @@ contain only synthetic fixture results.
 
 Do not enable the new approach in the application, alter durable product
 intent, or remove the old mechanism until the preservation gate is met.
+

@@ -283,9 +283,13 @@ internal static class SnapshotCompositionSpike
     internal static int RunWindows(string output)
     {
         if (!OperatingSystem.IsWindows() ||
-            Environment.GetEnvironmentVariable("CSF_SNAPSHOT_SPIKE") != "1" ||
-            Console.IsOutputRedirected || Console.IsInputRedirected)
+            Environment.GetEnvironmentVariable("CSF_SNAPSHOT_SPIKE") != "1")
             return 2;
+        if (Console.IsOutputRedirected || Console.IsInputRedirected)
+        {
+            File.WriteAllText(output, "- FAIL: No independent interactive Windows console.");
+            return 2;
+        }
         return RunWindowsConsole(output);
     }
 
@@ -363,7 +367,75 @@ internal static class SnapshotCompositionSpike
             var after = driver.Capture(rect);
             Require(Row(after, 11).Contains(ChildMarker), "Child output not found in main");
             report.Add("- PASS: child writes to main.");
-            report.Add("- NOT RUN: Windows resize/reflow, native scrollback, Windows Terminal and 3-size matrix. Stage 1 gate remains open.");
+
+            stage = "Windows resize capability";
+            Require(Console.LargestWindowWidth >= 120 && Console.LargestWindowHeight >= 40,
+                "Host cannot provide 120x40; run on a desktop console with suitable geometry");
+
+            void Resize(int width, int height)
+            {
+                // Enlarge only if necessary. The resize itself is the same in
+                // the control and the alternate-buffer experiment.
+                if (Console.BufferWidth < width || Console.BufferHeight < height)
+                    Console.SetBufferSize(Math.Max(Console.BufferWidth, width),
+                        Math.Max(Console.BufferHeight, height));
+                Console.SetWindowSize(width, height);
+                var actual = driver.GetViewport();
+                Require(actual.Width == width && actual.Height == height, "Unexpected Windows geometry");
+            }
+
+            ScreenSnapshot ResizeScenario(bool composed, (int W, int H)[] sizes)
+            {
+                Resize(120, 40);
+                Console.Clear();
+                var original = driver.GetViewport();
+                var region = new Rect(0, 0, original.Width, original.Height);
+                for (int y = 0; y < 12; y++)
+                    Require(driver.TryWriteAtViewport(original, 0, y,
+                        $"{FixtureMarker}-{y:D2} " + new string((char)('a' + y), 80),
+                        ConsoleColor.Yellow, ConsoleColor.DarkBlue, TextAttributes.None), "Resize fixture write failed");
+                driver.SetCursorPosition(0, 13);
+                var copy = driver.Capture(region);
+                try
+                {
+                    if (composed)
+                    {
+                        driver.EnterApplicationScreen();
+                        var alt = driver.GetViewport();
+                        Require(driver.IsApplicationScreenActive && !Equal(copy, driver.Capture(region)),
+                            "Alternate not independent");
+                        for (int y = 0; y < 12; y++)
+                            Require(driver.TryWriteAtViewport(alt, 0, y, Row(copy, y), ConsoleColor.Yellow,
+                                ConsoleColor.DarkBlue, TextAttributes.None), "Copy write failed");
+                        Require(driver.TryWriteAtViewport(alt, 4, 3, PopupMarker, ConsoleColor.White,
+                            ConsoleColor.Blue, TextAttributes.None), "Popup write failed");
+                    }
+                    foreach (var size in sizes) Resize(size.W, size.H);
+                }
+                finally { if (composed) driver.LeaveApplicationScreen(); }
+                var returned = driver.GetViewport();
+                Require(returned.Width == 120 && returned.Height == 40, "Main geometry changed on return");
+                return driver.Capture(region);
+            }
+
+            foreach (var test in new[]
+            {
+                (Name: "width 120→80→120", Sizes: new[] { (80, 40), (120, 40) }),
+                (Name: "height 40→24→40", Sizes: new[] { (120, 24), (120, 40) }),
+                (Name: "mixed resize", Sizes: new[] { (80, 24), (100, 30), (120, 40) })
+            })
+            {
+                stage = test.Name;
+                var control = ResizeScenario(false, test.Sizes);
+                var composed = ResizeScenario(true, test.Sizes);
+                Require(Equal(control, composed), "Main cells differ from resize control");
+                for (int i = 0; i < 12; i++)
+                    Require(Row(composed, i).Contains($"{FixtureMarker}-{i:D2}"), "Fixture row lost");
+                for (int i = 0; i < 40; i++)
+                    Require(!Row(composed, i).Contains(PopupMarker), "Popup in main");
+                report.Add("- PASS: Windows " + test.Name + "; visible cells equal to control.");
+            }
+            report.Add("- NOT RUN: Windows native scrollback, Windows Terminal and 3-size matrix. Stage 1 gate remains open.");
             exit = 0;
         }
         catch (Exception ex) { report.Add($"- FAIL at {stage}: {ex.GetType().Name}: {ex.Message}"); }
