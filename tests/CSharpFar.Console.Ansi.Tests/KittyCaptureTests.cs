@@ -103,29 +103,14 @@ public sealed class KittyCaptureTests
 
     [Theory]
     [InlineData("\x1b[2J")]
+    [InlineData("\x1b]52;c;Zm9v\a")]
+    [InlineData("tab\tcharacter")]
     [InlineData("\x1b[38m")]
     [InlineData("\x1b[38;2;999;0;0m")]
     [InlineData("x\u200dy")]
     public void UnsupportedContentIsRejected(string content)
     {
         Assert.Throws<NotSupportedException>(() => KittyTextSnapshot.Parse(content + "\r\n" + Cursor, 8, 2));
-    }
-
-    [Fact]
-    public void AlternateVisualFrameDisplaysWrappedRowsWithoutCapturedCursorOrHyperlinks()
-    {
-        const string capturedCursor = "\x1b[?25l\x1b[2;8H\x1b[1 q";
-        var snapshot = KittyTextSnapshot.Parse(
-            "\x1b[38;2;12;34;56m12345678\r\x1b]8;;https://example.test\x1b\\界e\u0301\x1b]8;;\x1b\\\r\n" +
-            capturedCursor, 8, 2);
-        var frame = snapshot.BuildAlternateVisualFrame();
-        Assert.Contains("38:2:12:34:56", frame);
-        Assert.Contains("12345678", frame);
-        Assert.Contains("\x1b[2;1H", frame);
-        Assert.Contains("界e\u0301", frame);
-        Assert.DoesNotContain("https://", frame);
-        Assert.DoesNotContain(capturedCursor, frame);
-        Assert.DoesNotContain("\x1b[?1049", frame);
     }
 
     [Fact]

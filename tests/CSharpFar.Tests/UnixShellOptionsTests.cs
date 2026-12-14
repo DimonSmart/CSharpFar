@@ -139,17 +139,35 @@ public sealed class UnixShellOptionsTests
     }
 
     [UnixFact]
-    public void PanelExecutablePassesEffectivePathToItsSubprocess()
+    public void PanelExecutableKeepsEffectivePathAndDropsKittyRemoteControlEnvironment()
     {
         string root = Path.Combine(Path.GetTempPath(), "CSharpFarPanelPath_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        string[] kittyVariables =
+        [
+            "KITTY_LISTEN_ON",
+            "KITTY_WINDOW_ID",
+            "KITTY_PUBLIC_KEY",
+            "KITTY_RC_PASSWORD",
+            "KITTY_SHELL_INTEGRATION",
+        ];
+        var oldValues = kittyVariables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         try
         {
+            Environment.SetEnvironmentVariable("KITTY_LISTEN_ON", "unix:/tmp/csf-test.sock");
+            Environment.SetEnvironmentVariable("KITTY_WINDOW_ID", "42");
+            Environment.SetEnvironmentVariable("KITTY_PUBLIC_KEY", "test-public-key");
+            Environment.SetEnvironmentVariable("KITTY_RC_PASSWORD", "test-password");
+            Environment.SetEnvironmentVariable("KITTY_SHELL_INTEGRATION", "enabled");
+
             string tool = Path.Combine(root, "child-tool");
             string script = Path.Combine(root, "parent-script");
             string output = Path.Combine(root, "result.txt");
-            File.WriteAllText(tool, "#!/bin/sh\nprintf child-found");
-            File.WriteAllText(script, "#!/bin/sh\nchild-tool > result.txt");
+            File.WriteAllText(tool, "#!/bin/sh\nprintf 'child-found\\n'");
+            File.WriteAllText(script,
+                "#!/bin/sh\nprintf '%s\\n' \"${KITTY_LISTEN_ON-unset}\" \"${KITTY_WINDOW_ID-unset}\" " +
+                "\"${KITTY_PUBLIC_KEY-unset}\" \"${KITTY_RC_PASSWORD-unset}\" " +
+                "\"${KITTY_SHELL_INTEGRATION-unset}\" > result.txt\nchild-tool >> result.txt");
             File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
@@ -159,10 +177,12 @@ public sealed class UnixShellOptionsTests
                 new UnixAssociationLauncher(new UnixEnvironment()), provider.GetPath);
             launcher.OpenFile(script, root);
 
-            Assert.Equal("child-found", File.ReadAllText(output));
+            Assert.Equal("unset\nunset\nunset\nunset\nenabled\nchild-found\n", File.ReadAllText(output));
         }
         finally
         {
+            foreach (var (name, value) in oldValues)
+                Environment.SetEnvironmentVariable(name, value);
             Directory.Delete(root, recursive: true);
         }
     }
