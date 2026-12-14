@@ -44,7 +44,8 @@ public sealed class ReusableTestDependencyTests
     {
         AssertFriends(typeof(IConsoleDriver).Assembly,
             "CSharpFar.Console.Ansi", "CSharpFar.Console.Ansi.Tests", "CSharpFar.Console.Tests", "CSharpFar.Console.Windows");
-        AssertFriends(typeof(AnsiTerminalConsoleDriver).Assembly, "CSharpFar.Console.Ansi.Tests");
+        AssertFriends(typeof(AnsiTerminalConsoleDriver).Assembly,
+            "CSharpFar.Console.Ansi.Tests", "KittyCaptureRestore.Integration");
         AssertFriends(typeof(SystemConsoleDriver).Assembly, "CSharpFar.Console.Windows.Tests");
         AssertFriends(typeof(FormControls).Assembly, "CSharpFar.Ui.Tests");
     }
