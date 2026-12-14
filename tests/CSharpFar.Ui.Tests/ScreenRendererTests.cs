@@ -15,6 +15,54 @@ public class ScreenRendererTests
     }
 
     [Fact]
+    public void UncapturedExternalFrameWritesOnlyExplicitCellsIncludingDefaultSpaces()
+    {
+        var (renderer, driver) = Create(8, 3);
+        driver.SupportsPhysicalScreenCapture = false;
+        driver.WriteAt(0, 0, "history", ConsoleColor.Yellow);
+        driver.WriteAt(0, 2, "12345678", ConsoleColor.Yellow);
+        driver.ClearRecordedOperations();
+
+        using (renderer.BeginFrameFromCurrentViewportCapture())
+        {
+            renderer.Write(2, 2, "X", CellStyle.Default);
+            renderer.FillRegion(new Rect(3, 2, 2, 1), CellStyle.Default);
+        }
+
+        Assert.Equal('h', driver.GetCell(0, 0).Character);
+        Assert.Equal('1', driver.GetCell(0, 2).Character);
+        Assert.Equal('X', driver.GetCell(2, 2).Character);
+        Assert.Equal(' ', driver.GetCell(3, 2).Character);
+        Assert.Equal(' ', driver.GetCell(4, 2).Character);
+        Assert.Equal('6', driver.GetCell(5, 2).Character);
+        Assert.All(driver.WriteRecords, write => Assert.Equal(2, write.Y));
+        Assert.Equal(0, driver.RestoreCallCount);
+    }
+
+    [Fact]
+    public void ReadOnlyExternalFrameDoesNotWriteCellsOrCursor()
+    {
+        var (renderer, driver) = Create(8, 3);
+        driver.SupportsPhysicalScreenCapture = false;
+        driver.WriteAt(0, 0, "history", ConsoleColor.Yellow);
+        driver.ClearRecordedOperations();
+        int cursorCalls = driver.TrySetCursorPositionInViewportCallCount;
+        int visibilityCalls = driver.SetCursorVisibleCallCount;
+        using (renderer.BeginReadOnlyExternalFrame())
+        {
+            renderer.Write(0, 0, "overwrite", CellStyle.Default);
+            renderer.FillRegion(new Rect(0, 1, 8, 1), CellStyle.Default);
+            renderer.SetCursorPosition(2, 1);
+            renderer.SetCursorVisible(false);
+        }
+        Assert.Equal('h', driver.GetCell(0, 0).Character);
+        Assert.Empty(driver.WriteRecords);
+        Assert.Empty(driver.CellWriteRecords);
+        Assert.Equal(cursorCalls, driver.TrySetCursorPositionInViewportCallCount);
+        Assert.Equal(visibilityCalls, driver.SetCursorVisibleCallCount);
+    }
+
+    [Fact]
     public void Write_PlacesTextAtPosition()
     {
         var (renderer, driver) = Create();

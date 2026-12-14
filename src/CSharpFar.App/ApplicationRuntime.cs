@@ -82,6 +82,7 @@ internal sealed class ApplicationRuntime
                     continue;
                 }
 
+                _applicationSurface.RefreshHiddenGuardedInput();
                 UiInputResult routed = _composition.DispatchInput(evt);
                 long renderVersionBeforeHandling = _composition.StableRenderVersion;
                 ApplicationRuntimeRenderRequest menuCommandRequest = ApplicationRuntimeRenderRequest.None;
@@ -111,7 +112,8 @@ internal sealed class ApplicationRuntime
                 _composition.Render();
             }
 
-            _screen.ClearScreen();
+            if (_context.IsPanelsMode() || _screen.SupportsPhysicalScreenCapture)
+                _screen.ClearScreen();
         }
         finally
         {

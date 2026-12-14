@@ -34,3 +34,4 @@ CSharpFar.Console.SystemConsoleDriver.TryWriteAtViewport(CSharpFar.Console.Model
 CSharpFar.Console.SystemConsoleDriver.TryWriteCellsAtViewport(CSharpFar.Console.Models.ConsoleViewport viewport, int x, int y, int width, int height, System.ReadOnlySpan<CSharpFar.Console.Models.ConsoleOutputCell> cells) -> bool
 CSharpFar.Console.SystemConsoleDriver.TryWriteDirtyCellsAtViewport(CSharpFar.Console.Models.ConsoleViewport viewport, System.ReadOnlySpan<CSharpFar.Console.ConsoleOutputRun> runs, System.ReadOnlySpan<CSharpFar.Console.Models.ConsoleOutputCell> cells) -> bool
 CSharpFar.Console.SystemConsoleDriver.WriteAt(int x, int y, System.ReadOnlySpan<char> text, System.ConsoleColor? foreground = null, System.ConsoleColor? background = null, CSharpFar.Console.Models.TextAttributes attributes = CSharpFar.Console.Models.TextAttributes.None) -> void
+CSharpFar.Console.SystemConsoleDriver.SupportsPhysicalScreenCapture.get -> bool

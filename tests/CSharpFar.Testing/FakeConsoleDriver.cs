@@ -434,6 +434,8 @@ public sealed class FakeConsoleDriver : IConsoleDriver, IConsoleFrameWriter, ICo
         return new ChildProcessConsoleModeScope(this);
     }
 
+    public bool SupportsPhysicalScreenCapture { get; set; } = true;
+
     public ScreenSnapshot Capture(Rect region)
     {
         _operationLog.Add("Capture");

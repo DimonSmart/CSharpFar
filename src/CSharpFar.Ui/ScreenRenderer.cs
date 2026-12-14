@@ -17,6 +17,8 @@ public sealed class ScreenRenderer
     {
         Application,
         CapturedExternalSurface,
+        UncapturedExternalSurface,
+        ReadOnlyExternalSurface,
     }
 
     private readonly IConsoleDriver _driver;
@@ -30,6 +32,7 @@ public sealed class ScreenRenderer
     private ConsoleViewport _frameViewport;
     private bool _forceFullFrame;
     private FrameOwnership _frameOwnership;
+    private bool[,]? _explicitExternalWrites;
     private bool? _cursorVisible;
     private int _pendingCursorX;
     private int _pendingCursorY;
@@ -66,6 +69,8 @@ public sealed class ScreenRenderer
     public ConsoleSize GetSize() => _driver.GetSize();
 
     public string ConsoleDriverName => _driver.GetType().Name;
+
+    public bool SupportsPhysicalScreenCapture => _driver.SupportsPhysicalScreenCapture;
 
     public IConsoleInputDiagnostics? GetInputDiagnostics() =>
         _driver as IConsoleInputDiagnostics;
@@ -160,6 +165,15 @@ public sealed class ScreenRenderer
             throw new InvalidOperationException("A render frame is already active.");
 
         var viewport = _driver.GetViewport();
+        if (!SupportsPhysicalScreenCapture)
+        {
+            // Unknown shell cells are not a blank physical screen. Only explicitly
+            // drawn application cells may be sent to this external surface.
+            _frontBufferKnown = false;
+            _frontBufferViewport = null;
+            return BeginFrame(viewport, FrameOwnership.UncapturedExternalSurface);
+        }
+
         var snapshot = _driver.Capture(new Rect(0, 0, viewport.Width, viewport.Height));
         viewport = snapshot.Viewport;
         var size = viewport.Size;
@@ -170,6 +184,18 @@ public sealed class ScreenRenderer
         _forceFullFrame = false;
 
         return BeginFrame(viewport, FrameOwnership.CapturedExternalSurface);
+    }
+
+    // A logical frame can detach its interactive layers without writing anything
+    // to the terminal viewport while the user is viewing scrollback.
+    public IDisposable BeginReadOnlyExternalFrame()
+    {
+        if (_frameActive)
+            throw new InvalidOperationException("A render frame is already active.");
+        _frontBufferKnown = false;
+        _frontBufferViewport = null;
+        _forceFullFrame = true;
+        return BeginFrame(_driver.GetViewport(), FrameOwnership.ReadOnlyExternalSurface);
     }
 
     private IDisposable BeginFrame(ConsoleViewport viewport, FrameOwnership ownership)
@@ -188,6 +214,15 @@ public sealed class ScreenRenderer
         _frameSize = size;
         _frameViewport = viewport;
         _frameOwnership = ownership;
+        if (ownership == FrameOwnership.UncapturedExternalSurface)
+        {
+            if (_explicitExternalWrites is null ||
+                _explicitExternalWrites.GetLength(0) != size.Height ||
+                _explicitExternalWrites.GetLength(1) != size.Width)
+                _explicitExternalWrites = new bool[size.Height, size.Width];
+            else
+                Array.Clear(_explicitExternalWrites);
+        }
         _frameActive = true;
         if (TerminalTrace.Enabled)
             TerminalTrace.Write("renderer", $"FRAME BEGIN ownership={ownership} viewport={viewport}");
@@ -222,6 +257,7 @@ public sealed class ScreenRenderer
         EnsureBuffers(size);
         WriteToBuffer(_backBuffer!, x, y, clipped, style);
         int writtenCells = ConsoleTextMetrics.GetCellWidth(clipped);
+        MarkExternalWrites(x, y, writtenCells, 1);
         for (int i = 0; i < writtenCells; i++)
         {
             _frontBuffer![y, x + i] = new BufferCell
@@ -248,6 +284,7 @@ public sealed class ScreenRenderer
         {
             EnsureBuffers(size);
             WriteToBuffer(_backBuffer!, x, y, clipped, style);
+            MarkExternalWrites(x, y, ConsoleTextMetrics.GetCellWidth(clipped), 1);
             return;
         }
 
@@ -276,6 +313,7 @@ public sealed class ScreenRenderer
         {
             EnsureBuffers(size);
             FillBuffer(_backBuffer!, x1, y1, w, y2 - y1, style);
+            MarkExternalWrites(x1, y1, w, y2 - y1);
             return;
         }
 
@@ -325,6 +363,8 @@ public sealed class ScreenRenderer
 
     public void ClearScreen()
     {
+        if (_frameActive && _frameOwnership is FrameOwnership.UncapturedExternalSurface or FrameOwnership.ReadOnlyExternalSurface)
+            throw new InvalidOperationException("Cannot clear an uncaptured external surface.");
         var size = _driver.GetSize();
         _driver.ClearRegion(new Rect(0, 0, size.Width, size.Height));
         EnsureBuffers(size);
@@ -466,12 +506,15 @@ public sealed class ScreenRenderer
     public ScreenSnapshot Capture(Rect region)
     {
         var snapshot = _driver.Capture(region);
-        SyncFrontBuffer(snapshot, snapshot.Viewport);
+        if (SupportsPhysicalScreenCapture)
+            SyncFrontBuffer(snapshot, snapshot.Viewport);
         return snapshot;
     }
 
     public void Restore(ScreenSnapshot snapshot)
     {
+        if (!SupportsPhysicalScreenCapture)
+            return;
         _driver.Restore(snapshot);
         SyncFrontBuffer(snapshot, _driver.GetViewport());
         if (_frameActive && _backBuffer is not null)
@@ -487,6 +530,8 @@ public sealed class ScreenRenderer
         var frameStopwatch = Stopwatch.StartNew();
         try
         {
+            if (_frameOwnership == FrameOwnership.ReadOnlyExternalSurface)
+                return;
             var present = FlushFrame();
 
             if (!FrameWasInterrupted &&
@@ -597,7 +642,8 @@ public sealed class ScreenRenderer
                 if (!dirtyRow)
                     continue;
 
-                if (CanWriteBatch(ConsoleFrameWriteCapabilities.WindowsCells) &&
+                if (_frameOwnership != FrameOwnership.UncapturedExternalSurface &&
+                    CanWriteBatch(ConsoleFrameWriteCapabilities.WindowsCells) &&
                     _presentationMode == ScreenPresentationMode.Win32RowBatch)
                 {
                     FillPresentationBuffer(0, y, width, 1);
@@ -690,6 +736,15 @@ public sealed class ScreenRenderer
         if (!ViewportMatchesFrame(ref viewportQueryCalls))
         {
             InterruptFrame();
+            return Complete();
+        }
+
+        if (_frameOwnership == FrameOwnership.UncapturedExternalSurface)
+        {
+            // Do not advertise physical knowledge of untouched cells.
+            _frontBufferKnown = false;
+            _frontBufferViewport = null;
+            _forceFullFrame = true;
             return Complete();
         }
 
@@ -877,8 +932,19 @@ public sealed class ScreenRenderer
         _forceFullFrame = true;
     }
 
+    private void MarkExternalWrites(int x, int y, int width, int height)
+    {
+        if (_frameOwnership != FrameOwnership.UncapturedExternalSurface)
+            return;
+        for (int row = y; row < y + height; row++)
+            for (int column = x; column < x + width; column++)
+                _explicitExternalWrites![row, column] = true;
+    }
+
     private bool IsDirty(int y, int x, bool forceFull) =>
-        forceFull || !SameCell(_frontBuffer![y, x], _backBuffer![y, x]);
+        _frameOwnership == FrameOwnership.UncapturedExternalSurface
+            ? _explicitExternalWrites![y, x]
+            : forceFull || !SameCell(_frontBuffer![y, x], _backBuffer![y, x]);
 
     private void EnsureBuffers(ConsoleSize size)
     {

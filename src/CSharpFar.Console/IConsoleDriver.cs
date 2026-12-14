@@ -40,6 +40,9 @@ public interface IConsoleDriver
     bool TrySetCursorPositionInViewport(ConsoleViewport viewport, int x, int y);
 
     void SetCursorVisible(bool visible);
+    // True only when Capture/Restore represent the actual terminal cells.
+    bool SupportsPhysicalScreenCapture => false;
+
     ScreenSnapshot Capture(Rect region);
     void Restore(ScreenSnapshot snapshot);
 }

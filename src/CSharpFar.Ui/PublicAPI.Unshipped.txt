@@ -2754,3 +2754,5 @@ CSharpFar.Ui.SingleLineTextEditState.HorizontalOffset.set -> void
 static CSharpFar.Ui.HorizontalTextViewport.AlignOffset(string! displayText, int offset) -> int
 static CSharpFar.Ui.HorizontalTextViewport.CalculateOffset(int cursorCell, int previousOffset, int textWidth, int viewportWidth) -> int
 static CSharpFar.Ui.SingleLineTextInput.CalculateOffset(CSharpFar.Ui.SingleLineTextEditState! buffer, int width, bool maskInput = false) -> int
+CSharpFar.Console.ScreenRenderer.SupportsPhysicalScreenCapture.get -> bool
+CSharpFar.Console.ScreenRenderer.BeginReadOnlyExternalFrame() -> System.IDisposable!

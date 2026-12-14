@@ -36,7 +36,7 @@ is non-normative engineering history.
 | IDD-0019 | spec | Reliable copy resume |  |  |
 | IDD-0020 | spec | Unified window scrollbars | Shared right-border rendering; pointer interaction owned by IDD-0021 |  |
 | IDD-0021 | spec | Scrollbar mouse interaction | Arrows, track paging and thumb drag; committed routing per IDD-0062/0067 |  |
-| IDD-0022 | spec | Hidden console history scroll |  |  |
+| IDD-0022 | spec | Hidden console history scroll | Owns shell capture capability and safe overlay fallback |  |
 | IDD-0027 | spec | Far command-line shortcuts |  |  |
 | IDD-0028 | spec | Panel and hidden command-line workspace modes |  |  |
 | IDD-0029 | spec | SFTP file system provider |  |  |
