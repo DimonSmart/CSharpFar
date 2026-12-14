@@ -40,6 +40,29 @@ public class ScreenRendererTests
     }
 
     [Fact]
+    public void ReadOnlyExternalFrameDoesNotWriteCellsOrCursor()
+    {
+        var (renderer, driver) = Create(8, 3);
+        driver.SupportsPhysicalScreenCapture = false;
+        driver.WriteAt(0, 0, "history", ConsoleColor.Yellow);
+        driver.ClearRecordedOperations();
+        int cursorCalls = driver.TrySetCursorPositionInViewportCallCount;
+        int visibilityCalls = driver.SetCursorVisibleCallCount;
+        using (renderer.BeginReadOnlyExternalFrame())
+        {
+            renderer.Write(0, 0, "overwrite", CellStyle.Default);
+            renderer.FillRegion(new Rect(0, 1, 8, 1), CellStyle.Default);
+            renderer.SetCursorPosition(2, 1);
+            renderer.SetCursorVisible(false);
+        }
+        Assert.Equal('h', driver.GetCell(0, 0).Character);
+        Assert.Empty(driver.WriteRecords);
+        Assert.Empty(driver.CellWriteRecords);
+        Assert.Equal(cursorCalls, driver.TrySetCursorPositionInViewportCallCount);
+        Assert.Equal(visibilityCalls, driver.SetCursorVisibleCallCount);
+    }
+
+    [Fact]
     public void Write_PlacesTextAtPosition()
     {
         var (renderer, driver) = Create();

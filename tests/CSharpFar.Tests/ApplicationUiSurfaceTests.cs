@@ -37,6 +37,105 @@ public sealed partial class ApplicationUiSurfaceTests
     }
 
     [Fact]
+    public void GuardedHiddenPopupRestoresShellAndKeepsCurrentPrompt()
+    {
+        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false, IsSupported = true };
+        var mode = new GuardedMode(driver);
+        var services = Services(driver, terminalModeOverride: mode);
+        services.Session.App.WorkspaceMode = ApplicationWorkspaceMode.HiddenCommandLine;
+        var state = services.Session.CommandLine;
+        state.State.SetText("ec");
+        state.Completion.SetItems(["", "echo test"]);
+        state.Completion.Visible = true;
+        var bounds = CommandCompletionLayout.Calculate(driver.GetSize(), 2).PopupBounds;
+        driver.WriteAt(0, bounds.Y, "shell output", ConsoleColor.Yellow);
+
+        services.Composition.Render();
+        Assert.True(state.Completion.Visible);
+        Assert.Equal(1, mode.Prepared);
+        Assert.Equal(1, mode.Committed);
+        Assert.NotEqual('s', driver.GetCell(0, bounds.Y).Character);
+
+        state.Completion.ClearMatches();
+        state.State.SetText("echo changed");
+        services.Composition.Render();
+        Assert.Equal('s', driver.GetCell(0, bounds.Y).Character);
+        Assert.Equal("echo changed", state.State.Text);
+        Assert.Equal(1, mode.Restored);
+    }
+
+    [Fact]
+    public void GuardedHiddenScrollbackSuppressesAllWritesAndClosesPopup()
+    {
+        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false, IsSupported = true };
+        var mode = new GuardedMode(driver);
+        var services = Services(driver, terminalModeOverride: mode);
+        services.Session.App.WorkspaceMode = ApplicationWorkspaceMode.HiddenCommandLine;
+        services.Session.CommandLine.State.SetText("ec");
+        services.Session.CommandLine.Completion.SetItems(["", "echo test"]);
+        services.Session.CommandLine.Completion.Visible = true;
+        services.Composition.Render();
+        mode.AtBottom = false;
+        driver.ClearRecordedOperations();
+
+        services.ApplicationSurface.RefreshHiddenGuardedInput();
+        services.Composition.Render();
+        Assert.False(services.Session.CommandLine.Completion.Visible);
+        Assert.True(services.Session.Ui.HiddenUiDetachedByScroll);
+        Assert.Empty(driver.WriteRecords);
+        Assert.Empty(driver.CellWriteRecords);
+        Assert.Equal(0, mode.Restored);
+        Assert.Equal(0, mode.Scrolls);
+    }
+
+    private sealed class GuardedMode(FakeConsoleDriver driver) : ITerminalScreenMode, IGuardedTerminalOverlay
+    {
+        private ScreenSnapshot? _underlay;
+        public bool AtBottom = true;
+        public int Prepared, Committed, Restored, Scrolls;
+        public bool IsSupported => driver.IsSupported;
+        public bool IsApplicationScreenActive => driver.IsApplicationScreenActive;
+        public void EnterApplicationScreen() => driver.EnterApplicationScreen();
+        public void LeaveApplicationScreen() => driver.LeaveApplicationScreen();
+        public void EnsureApplicationScreen() => driver.EnsureApplicationScreen();
+        public void EnsureMainScreen() => driver.EnsureMainScreen();
+        public void RestoreTerminal() => driver.RestoreTerminal();
+        public bool Enabled { get; private set; }
+        public string Status => "Ready";
+        public void Configure(bool enabled) => Enabled = enabled;
+        public bool? GetViewportAtBottom() => AtBottom;
+        public bool TryScrollToBottom()
+        {
+            if (AtBottom) return false;
+            Scrolls++;
+            AtBottom = true;
+            return true;
+        }
+        public bool TryPrepare(ConsoleViewport viewport, Rect popup, Rect commandLine)
+        {
+            if (!AtBottom) return false;
+            Prepared++;
+            _underlay ??= driver.Capture(popup);
+            return true;
+        }
+        public bool TryCommit()
+        {
+            if (_underlay is not null) Committed++;
+            return true;
+        }
+        public bool TryRemove()
+        {
+            if (_underlay is null) return true;
+            if (!AtBottom) return false;
+            driver.Restore(_underlay);
+            _underlay = null;
+            Restored++;
+            return true;
+        }
+        public void Invalidate() => _underlay = null;
+    }
+
+    [Fact]
     public void SurfaceContract_UsesApplicationSurfaceAsInteractiveRoot()
     {
         var services = Services();
@@ -231,13 +330,14 @@ public sealed partial class ApplicationUiSurfaceTests
         Assert.Equal(UiInputRouteKind.KeyboardTarget, routed.RouteKind);
     }
 
-    private static TestServices Services(FakeConsoleDriver? driver = null, bool useTerminalScreenMode = false)
+    private static TestServices Services(FakeConsoleDriver? driver = null, bool useTerminalScreenMode = false, ITerminalScreenMode? terminalModeOverride = null)
     {
         driver ??= new FakeConsoleDriver(80, 25);
         var fs = new FakeFileSystemService();
         string root = OperatingSystem.IsWindows() ? @"C:\Root" : "/Root";
         fs.AddDirectory(root);
         var settings = new AppSettings();
+        settings.Application.KittyScreenCaptureEnabled = terminalModeOverride is IGuardedTerminalOverlay;
         settings.Panels.LeftStartDirectory = root;
         settings.Panels.RightStartDirectory = root;
         var services = ApplicationServicesBuilder.Create(
@@ -248,7 +348,7 @@ public sealed partial class ApplicationUiSurfaceTests
             new InMemoryHistoryStore(),
             settings,
             enableBuiltInNetworkModules: false,
-            terminalScreenMode: useTerminalScreenMode ? driver : null);
+            terminalScreenMode: terminalModeOverride ?? (useTerminalScreenMode ? driver : null));
         _ = new Application(services);
         return new TestServices(driver, services);
     }

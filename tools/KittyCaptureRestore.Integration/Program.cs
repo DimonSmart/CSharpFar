@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using CSharpFar.Console.Ansi;
+using CSharpFar.Console;
+using CSharpFar.Console.Models;
 
 string? output = Environment.GetEnvironmentVariable("CSF_KITTY_TEST_OUTPUT");
 string? socket = Environment.GetEnvironmentVariable("CSF_KITTY_TEST_SOCKET");
@@ -96,31 +98,59 @@ try
         times.Sort();
         report.Add($"- {cols}x{rows}, {size.W}x{size.H}: 100 cycles, p95 {times[94]:F2} ms.");
     }
+    // Exercise the same opt-in interface used by ApplicationUiSurface.
+    var overlay = (IGuardedTerminalOverlay)driver;
+    overlay.Configure(true);
+    var popupRect = new Rect(0, 3, cols, 2);
+    var promptRect = new Rect(0, rows - 2, cols, 1);
+    if (!overlay.TryPrepare(actual, popupRect, promptRect))
+        throw new InvalidOperationException("Live guarded prepare failed: " + overlay.Status);
+    for (int y = popupRect.Y; y < popupRect.Bottom; y++)
+        driver.WriteRawControl($"\x1b[{y + 1};1H\x1b[44;97m{new string('#', cols)}\x1b[0m");
+    driver.WriteRawControl($"\x1b[{promptRect.Y + 1};1Hprompt updated\x1b[2;1H");
+    if (!overlay.TryCommit())
+        throw new InvalidOperationException("Live guarded commit failed: " + overlay.Status);
+    if (!overlay.TryPrepare(actual, popupRect, promptRect))
+        throw new InvalidOperationException("Live guarded update prepare failed: " + overlay.Status);
+    for (int y = popupRect.Y; y < popupRect.Bottom; y++)
+        driver.WriteRawControl($"\x1b[{y + 1};1H\x1b[44;97m{new string('*', cols)}\x1b[0m");
+    driver.WriteRawControl($"\x1b[{promptRect.Y + 1};1Hprompt changed\x1b[2;1H");
+    if (!overlay.TryCommit() || !overlay.TryRemove())
+        throw new InvalidOperationException("Live guarded update/restore failed: " + overlay.Status);
+    var afterOverlay = await Capture();
+    if (baseline.Difference(afterOverlay, new KittyRegion(0, 3, cols, 2)) != 0 ||
+        baseline.Difference(afterOverlay, new KittyRegion(0, rows - 2, cols, 1)) == 0)
+        throw new InvalidOperationException("Guarded interface restored wrong cells");
+    overlay.Configure(false);
+    report.Add("- Production driver interface: open, same-size update, close, and command-line preservation verified.");
+
     // Generate real history, open a guarded popup, and detach its viewport.
     // No restore may be issued until the original screen is verified again.
+    // Explicit scroll transitions on loaded Xvfb runners are not the hot capture path.
+    var scrollClient = new KittyRemoteClient(socket, identity.Id, TimeSpan.FromMilliseconds(500));
     driver.WriteRawControl($"\x1b[{rows};1H" + string.Concat(Enumerable.Repeat("\r\nHISTORY", rows + 5)) + "\x1b[1;1H");
     Barrier();
-    await client.ScrollToBottomAsync();
-    var atBottom = await client.GetViewportStateAsync(capture: true);
+    await scrollClient.ScrollToBottomAsync();
+    var atBottom = await scrollClient.GetViewportStateAsync(capture: true);
     var originalScreen = KittyTextSnapshot.Parse(atBottom.Screen!, cols, rows);
     var leaseForScroll = KittyOverlayLease.TryCreate(atBottom.Identity, 1000, atBottom.IsAtBottom, originalScreen, new KittyRegion(0, 1, 10, 2))
         ?? throw new InvalidOperationException("Scroll test lease rejected");
     driver.WriteRawControl("\x1b[2;1H##########\x1b[3;1H##########\x1b[1;1H");
     Barrier();
-    var popup = await client.GetViewportStateAsync(capture: true);
+    var popup = await scrollClient.GetViewportStateAsync(capture: true);
     var popupScreen = KittyTextSnapshot.Parse(popup.Screen!, cols, rows);
     if (!leaseForScroll.TryCommit(popup.Identity, 1000, popup.IsAtBottom, popupScreen))
         throw new InvalidOperationException("Scroll test draw failed");
-    await client.ScrollToTopForTestAsync();
-    var scrolled = await client.GetViewportStateAsync(capture: true);
+    await scrollClient.ScrollToTopForTestAsync();
+    var scrolled = await scrollClient.GetViewportStateAsync(capture: true);
     if (scrolled.IsAtBottom || scrolled.ScrolledBy <= 0 || scrolled.Screen is not null ||
         leaseForScroll.TryBuildRestore(scrolled.Identity, 1000, scrolled.IsAtBottom, popupScreen, out _))
         throw new InvalidOperationException("Scrolled viewport accepted");
-    var stillScrolled = await client.GetViewportStateAsync(capture: false);
+    var stillScrolled = await scrollClient.GetViewportStateAsync(capture: false);
     if (stillScrolled.ScrolledBy != scrolled.ScrolledBy)
         throw new InvalidOperationException("Read-only helper moved the viewport");
-    await client.ScrollToBottomAsync();
-    var returned = await client.GetViewportStateAsync(capture: true);
+    await scrollClient.ScrollToBottomAsync();
+    var returned = await scrollClient.GetViewportStateAsync(capture: true);
     if (!leaseForScroll.TryBuildRestore(returned.Identity, 1000, returned.IsAtBottom,
         KittyTextSnapshot.Parse(returned.Screen!, cols, rows), out string? returnedRestore))
         throw new InvalidOperationException("Returning to unchanged popup did not permit restoration");
@@ -131,7 +161,7 @@ try
     report.Add("- Real scrollback: detached capture refused, no scroll caused by query, guarded restore verified after return.");
     driver.EnterApplicationScreen();
     Barrier();
-    var alternate = await client.GetViewportStateAsync(capture: true);
+    var alternate = await scrollClient.GetViewportStateAsync(capture: true);
     if (!alternate.Identity.AlternateScreen || alternate.IsAtBottom || alternate.Screen is not null)
         throw new InvalidOperationException("Alternate screen capture accepted");
     driver.LeaveApplicationScreen();

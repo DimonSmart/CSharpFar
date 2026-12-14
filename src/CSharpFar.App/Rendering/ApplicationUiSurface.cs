@@ -399,6 +399,13 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
                 }
                 else
                     _context.TerminalSurface.RemoveHiddenOverlay();
+                // Native scrolling can occur between the state query and capture.
+                RefreshHiddenGuardedInput();
+                if (_context.Ui.HiddenUiDetachedByScroll)
+                {
+                    _guardedReadOnlyFrame = true;
+                    return _screen.BeginReadOnlyExternalFrame();
+                }
             }
             else
                 completion.ClearMatches();

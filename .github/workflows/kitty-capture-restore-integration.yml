@@ -10,6 +10,7 @@ on:
       - 'src/CSharpFar.Console.Ansi/**'
       - 'src/CSharpFar.Console/**'
       - 'src/CSharpFar.App/**'
+      - 'src/CSharpFar.Core/**'
       - 'src/CSharpFar.Ui/**'
       - 'tests/**'
 permissions:
