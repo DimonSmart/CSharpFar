@@ -14,11 +14,13 @@ namespace CSharpFar.Tests;
 
 public sealed partial class ApplicationUiSurfaceTests
 {
-    [Fact]
-    public void HiddenCompletionWithoutPhysicalCaptureDoesNotOverwriteShellOutput()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HiddenCompletionWithoutPhysicalCaptureDoesNotOverwriteShellOutput(bool terminalScreenMode)
     {
-        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false, IsSupported = true };
-        var services = Services(driver);
+        var driver = new FakeConsoleDriver(80, 25) { SupportsPhysicalScreenCapture = false, IsSupported = terminalScreenMode };
+        var services = Services(driver, useTerminalScreenMode: terminalScreenMode);
         services.Session.App.WorkspaceMode = ApplicationWorkspaceMode.HiddenCommandLine;
         services.Session.CommandLine.State.SetText("ec");
         var completion = services.Session.CommandLine.Completion;
@@ -229,7 +231,7 @@ public sealed partial class ApplicationUiSurfaceTests
         Assert.Equal(UiInputRouteKind.KeyboardTarget, routed.RouteKind);
     }
 
-    private static TestServices Services(FakeConsoleDriver? driver = null)
+    private static TestServices Services(FakeConsoleDriver? driver = null, bool useTerminalScreenMode = false)
     {
         driver ??= new FakeConsoleDriver(80, 25);
         var fs = new FakeFileSystemService();
@@ -245,7 +247,8 @@ public sealed partial class ApplicationUiSurfaceTests
             new NoOpFileOperationService(),
             new InMemoryHistoryStore(),
             settings,
-            enableBuiltInNetworkModules: false);
+            enableBuiltInNetworkModules: false,
+            terminalScreenMode: useTerminalScreenMode ? driver : null);
         _ = new Application(services);
         return new TestServices(driver, services);
     }

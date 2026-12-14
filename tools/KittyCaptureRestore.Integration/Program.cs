@@ -19,10 +19,25 @@ try
     using var driver = OperatingSystem.IsMacOS()
         ? AnsiTerminalConsoleDriver.CreateMacOs(false)
         : AnsiTerminalConsoleDriver.CreateLinux(false);
-    var probe = await KittyRemoteClient.ProbeAsync(true, true,
-        Environment.GetEnvironmentVariable("KITTY_WINDOW_ID"),
-        Environment.GetEnvironmentVariable("KITTY_LISTEN_ON"), cols, rows);
+    report.Add($"- Requested viewport: {cols}x{rows}");
+    var startup = Stopwatch.StartNew();
+    KittyCaptureProbe probe;
+    do
+    {
+        probe = await KittyRemoteClient.ProbeAsync(true, true,
+            Environment.GetEnvironmentVariable("KITTY_WINDOW_ID"),
+            Environment.GetEnvironmentVariable("KITTY_LISTEN_ON"), cols, rows);
+        if (probe.Client is not null || probe.Status is KittyCaptureStatus.NotApplicable or KittyCaptureStatus.Disabled)
+            break;
+        // Kitty can start the child before its socket/window metadata is ready.
+        // Retry startup only; do not retry failed draw/restore transactions.
+        await Task.Delay(100);
+    } while (startup.Elapsed < TimeSpan.FromSeconds(10));
+    report.Add($"- Probe: {probe.Status}: {probe.Reason}");
     var client = probe.Client ?? throw new InvalidOperationException(probe.Reason);
+    var actual = driver.GetViewport();
+    if (actual.Width != cols || actual.Height != rows)
+        throw new InvalidOperationException($"TTY viewport {actual.Width}x{actual.Height} differs from requested {cols}x{rows}");
     void Barrier()
     {
         if (!driver.TrySynchronizeOutput())
@@ -39,6 +54,7 @@ try
     await client.ScrollToBottomAsync();
     var identity = await client.GetWindowIdentityAsync();
     var baseline = await Capture();
+    report.Add("- Synthetic baseline captured.");
 
     foreach (var size in new[] { (W: 24, H: 7), (W: 60, H: 14) })
     {
@@ -52,8 +68,9 @@ try
                 throw new InvalidOperationException("Baseline differs before draw");
             var lease = KittyOverlayLease.TryCreate(await client.GetWindowIdentityAsync(), i, true, original, region)
                 ?? throw new InvalidOperationException("Synthetic region rejected");
-            for (int y = region.Y; y < region.Y + region.H; y++)
-                driver.WriteRawControl($"\x1b[{y + 1};{region.X + 1}H\x1b[44;97m{new string('#', region.W)}\x1b[0m");
+            var draw = lease.Region;
+            for (int y = draw.Y; y < draw.Y + draw.H; y++)
+                driver.WriteRawControl($"\x1b[{y + 1};{draw.X + 1}H\x1b[44;97m{new string('#', draw.W)}\x1b[0m");
             driver.WriteRawControl("\x1b[1;1H");
             Barrier();
             var painted = await Capture();
@@ -75,7 +92,9 @@ try
 }
 catch (Exception ex)
 {
-    report.Add("- FAIL: " + ex.GetType().Name);
+    // This harness owns synthetic output only. Report the failing stage and stack;
+    // production transport diagnostics still never include captured screen text.
+    report.Add("- FAIL: " + ex);
 }
 finally
 {

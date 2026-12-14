@@ -9,6 +9,8 @@ on:
       - 'tools/KittyCaptureRestore.Integration/**'
       - 'src/CSharpFar.Console.Ansi/**'
       - 'src/CSharpFar.Console/**'
+      - 'src/CSharpFar.App/**'
+      - 'src/CSharpFar.Ui/**'
       - 'tests/**'
 permissions:
   contents: read

@@ -51,27 +51,32 @@ internal sealed class KittyRemoteClient
         // Do not open TCP connections or inherited file descriptors.
         if (listenOn is null || !listenOn.StartsWith("unix:/", StringComparison.Ordinal))
             return new(KittyCaptureStatus.Unavailable, "No supported local Unix socket");
+        string stage = "connect";
         try
         {
             var client = new KittyRemoteClient(listenOn[5..], id);
+            stage = "initial window metadata";
             KittyWindowIdentity before = await client.GetWindowIdentityAsync(cancellationToken).ConfigureAwait(false);
             if (before.Columns != columns || before.Rows != rows)
                 return new(KittyCaptureStatus.Unavailable, "Kitty viewport does not match the TTY");
+            stage = "screen capture";
             string raw = await client.GetTextAsync(cancellationToken).ConfigureAwait(false);
+            stage = "final window metadata";
             if (before != await client.GetWindowIdentityAsync(cancellationToken).ConfigureAwait(false))
                 return new(KittyCaptureStatus.Unavailable, "Kitty window changed during capture");
+            stage = "snapshot parsing";
             _ = KittyTextSnapshot.Parse(raw, columns, rows);
             return new(KittyCaptureStatus.Ready, "Remote text snapshot supported", client);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new(KittyCaptureStatus.Unavailable, "Remote request timed out");
+            return new(KittyCaptureStatus.Unavailable, $"Remote request timed out during {stage}");
         }
         catch (Exception ex) when (ex is IOException or SocketException or JsonException
             or NotSupportedException or ArgumentException or FormatException or OverflowException)
         {
             // Exception messages may contain terminal contents or socket paths.
-            return new(KittyCaptureStatus.Faulted, "Remote snapshot unavailable or unsupported");
+            return new(KittyCaptureStatus.Faulted, $"Remote snapshot unavailable during {stage} ({ex.GetType().Name})");
         }
     }
 

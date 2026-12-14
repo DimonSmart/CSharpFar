@@ -371,7 +371,7 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
                 overlayBounds = Union(overlayBounds, layout.PopupBounds);
         }
         _context.TerminalSurface.PrepareHiddenOverlay(viewport, overlayBounds);
-        return _context.TerminalSurface.UsesTerminalScreenMode
+        return _context.TerminalSurface.UsesTerminalScreenMode || !_screen.SupportsPhysicalScreenCapture
             ? _screen.BeginFrameFromCurrentViewportCapture()
             : _screen.BeginFrame();
     }
