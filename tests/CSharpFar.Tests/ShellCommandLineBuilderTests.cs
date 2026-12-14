@@ -70,6 +70,37 @@ public sealed class ShellCommandLineBuilderTests
     }
 
     [Fact]
+    public void ChildProcessEnvironment_RemovesKittyRemoteControlOnlyOnUnix()
+    {
+        var inherited = new Dictionary<string, string?>
+        {
+            ["PATH"] = "/usr/bin:/bin",
+            ["KITTY_LISTEN_ON"] = "unix:/tmp/kitty.sock",
+            ["KITTY_WINDOW_ID"] = "42",
+            ["KITTY_PUBLIC_KEY"] = "test-public-key",
+            ["KITTY_RC_PASSWORD"] = "test-password",
+            ["KITTY_SHELL_INTEGRATION"] = "enabled",
+        };
+
+        var unixChild = new Dictionary<string, string?>(inherited);
+        ShellProcessStartInfoFactory.ApplyUnixChildEnvironmentBoundary(unixChild, isWindows: false);
+
+        Assert.Equal("/usr/bin:/bin", unixChild["PATH"]);
+        Assert.Equal("enabled", unixChild["KITTY_SHELL_INTEGRATION"]);
+        Assert.DoesNotContain("KITTY_LISTEN_ON", unixChild.Keys);
+        Assert.DoesNotContain("KITTY_WINDOW_ID", unixChild.Keys);
+        Assert.DoesNotContain("KITTY_PUBLIC_KEY", unixChild.Keys);
+        Assert.DoesNotContain("KITTY_RC_PASSWORD", unixChild.Keys);
+
+        var windowsChild = new Dictionary<string, string?>(inherited);
+        ShellProcessStartInfoFactory.ApplyUnixChildEnvironmentBoundary(windowsChild, isWindows: true);
+
+        Assert.Equal(inherited.Count, windowsChild.Count);
+        foreach (var (name, value) in inherited)
+            Assert.Equal(value, windowsChild[name]);
+    }
+
+    [Fact]
     public void PowerShellBuilder_PassesEntireScriptAsOneArgument()
     {
         const string script = "Write-Host \"hello world\"\nGet-ChildItem | Where-Object { $_.Length -gt 1MB }";
