@@ -228,6 +228,36 @@ internal sealed class KittyTextSnapshot
         if(activeLink!="")s.Append(closeLink);
         return s.Append(E+"0m"+E+"?7h").Append(cursor ?? Cursor).ToString();
     }
+    // Experimental visual serialization for an already active alternate buffer.
+    // Never use this frame to write back to the main screen. Wrapped rows are
+    // displayed as physical rows; their original line lineage is not recreated.
+    internal string BuildAlternateVisualFrame()
+    {
+        var frame = new StringBuilder(E + "?7l" + E + "0m" + E + "2J");
+        for (int y = 0; y < cells.GetLength(0); y++)
+        {
+            frame.Append(E).Append(y + 1).Append(";1H");
+            string? last = null;
+            for (int x = 0; x < cells.GetLength(1); x++)
+            {
+                var cell = cells[y, x];
+                if (cell.Continuation)
+                    continue;
+                if (cell.Style != last)
+                {
+                    frame.Append(E).Append("0m");
+                    if (cell.Style.Length != 0)
+                        frame.Append(E).Append(cell.Style).Append('m');
+                    last = cell.Style;
+                }
+                // Hyperlink targets and captured cursor controls are deliberately
+                // not emitted. Text and normalized SGR were validated by Parse.
+                frame.Append(cell.Implicit ? " " : cell.Text);
+            }
+        }
+        return frame.Append(E + "0m" + E + "?7h" + E + "1;1H").ToString();
+    }
+
     public int Difference(KittyTextSnapshot other,KittyRegion? r,bool outside=false, KittyRegion? except=null)
     {
         if (cells.GetLength(0) != other.cells.GetLength(0) || cells.GetLength(1) != other.cells.GetLength(1))
