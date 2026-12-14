@@ -18,7 +18,7 @@ is non-normative engineering history.
 | Document | Role | Area | Notes | Replaces |
 | --- | --- | --- | --- | --- |
 | IDD-0001 | spec | CSharpFar product vision and system boundaries | Product-wide intent only; feature ownership is routed through this index |  |
-| IDD-0002 | adr | Render buffering strategy |  |  |
+| IDD-0002 | adr | Render buffering strategy | Rejects whole-screen main-buffer snapshot copies as temporary alternate-screen backdrops; experiment results in the validation report |  |
 | IDD-0003 | spec | Display modes, palettes, and settings menu | Owns generic Settings lifecycle, display modes and palettes; Panels page and commit effects owned by IDD-0007 |  |
 | IDD-0004 | spec | Column navigation, Ctrl+O command line, and resize behavior |  |  |
 | IDD-0005 | spec | Drive and volume selection |  |  |
@@ -36,7 +36,7 @@ is non-normative engineering history.
 | IDD-0019 | spec | Reliable copy resume |  |  |
 | IDD-0020 | spec | Unified window scrollbars | Shared right-border rendering; pointer interaction owned by IDD-0021 |  |
 | IDD-0021 | spec | Scrollbar mouse interaction | Arrows, track paging and thumb drag; committed routing per IDD-0062/0067 |  |
-| IDD-0022 | spec | Hidden console history scroll | Owns shell capture capability and safe overlay fallback |  |
+| IDD-0022 | spec | Hidden console history scroll | Owns shell capture capability and safe overlay fallback, including the rejected Kitty snapshot-copy overlay path |  |
 | IDD-0027 | spec | Far command-line shortcuts |  |  |
 | IDD-0028 | spec | Panel and hidden command-line workspace modes |  |  |
 | IDD-0029 | spec | SFTP file system provider |  |  |

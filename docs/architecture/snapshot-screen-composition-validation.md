@@ -2,6 +2,13 @@
 
 **Result: partial pass; integration is blocked.** This report records a real Kitty run on macOS, using only synthetic text. The main Kitty buffer and scrollback remained byte-for-byte unchanged through the 100-cycle runs and the tested resize controls. The original raw-child probe demonstrated that Kitty access variables are dangerous to inherit; this branch now strips them from CSharpFar's standard Unix current-console child launches and verifies the boundary. Force-killing the process that owns the alternate buffer still leaves Kitty showing that alternate buffer until a surviving owner explicitly restores it. Windows and several physical UI scenarios remain untested, and environment scrubbing is not a same-user sandbox.
 
+This is a historical evidence record. After the experiment was closed, its
+dedicated snapshot-composition harness, spike plan, and CI workflow were removed;
+the commands and harness revision below describe the original run and are not
+available in the current tree. The ordinary Kitty Capture/Restore integration
+runner remains. Screenshots, ANSI captures, per-size summaries, and measured
+results remain here because they support the recorded decision.
+
 ## Environment and revision
 
 | Item | Value |

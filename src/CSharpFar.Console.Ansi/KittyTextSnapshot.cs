@@ -13,8 +13,6 @@ internal sealed class KittyTextSnapshot
     static readonly Regex CursorPattern=new(@"\x1b\[\?25[hl]\x1b\[\d+;\d+H(?:\x1b\[\?12[hl]|\x1b\[[1-6] q)\z");
     static readonly Regex Token=new(@"\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)|\r\n|\r|\n|\x1b|[^\x1b\r\n]+");
     public string Cursor {get;}
-    public int Columns => cells.GetLength(1);
-    public int Rows => cells.GetLength(0);
     private bool[] Wrap {get;}
     readonly KittySnapshotCell[,] cells;
     KittyTextSnapshot(KittySnapshotCell[,] cells,string cursor,bool[] wrap){this.cells=cells;Cursor=cursor;Wrap=wrap;}
@@ -230,36 +228,6 @@ internal sealed class KittyTextSnapshot
         if(activeLink!="")s.Append(closeLink);
         return s.Append(E+"0m"+E+"?7h").Append(cursor ?? Cursor).ToString();
     }
-    // Experimental visual serialization for an already active alternate buffer.
-    // Never use this frame to write back to the main screen. Wrapped rows are
-    // displayed as physical rows; their original line lineage is not recreated.
-    internal string BuildAlternateVisualFrame()
-    {
-        var frame = new StringBuilder(E + "?7l" + E + "0m" + E + "2J");
-        for (int y = 0; y < cells.GetLength(0); y++)
-        {
-            frame.Append(E).Append(y + 1).Append(";1H");
-            string? last = null;
-            for (int x = 0; x < cells.GetLength(1); x++)
-            {
-                var cell = cells[y, x];
-                if (cell.Continuation)
-                    continue;
-                if (cell.Style != last)
-                {
-                    frame.Append(E).Append("0m");
-                    if (cell.Style.Length != 0)
-                        frame.Append(E).Append(cell.Style).Append('m');
-                    last = cell.Style;
-                }
-                // Hyperlink targets and captured cursor controls are deliberately
-                // not emitted. Text and normalized SGR were validated by Parse.
-                frame.Append(cell.Implicit ? " " : cell.Text);
-            }
-        }
-        return frame.Append(E + "0m" + E + "?7h" + E + "1;1H").ToString();
-    }
-
     public int Difference(KittyTextSnapshot other,KittyRegion? r,bool outside=false, KittyRegion? except=null)
     {
         if (cells.GetLength(0) != other.cells.GetLength(0) || cells.GetLength(1) != other.cells.GetLength(1))
@@ -294,24 +262,6 @@ internal sealed class KittyTextSnapshot
             return false;
         return Cursor == other.Cursor && Wrap.AsSpan().SequenceEqual(other.Wrap) &&
             Difference(other, null) == 0;
-    }
-
-    // Alternate visual copies intentionally drop Kitty hyperlink targets and
-    // do not preserve which blank cells were implicit. Text, physical cell
-    // widths, and normalized SGR must still match exactly.
-    internal bool SameVisualCells(KittyTextSnapshot other)
-    {
-        if (Rows != other.Rows || Columns != other.Columns)
-            return false;
-        for (int y = 0; y < Rows; y++)
-            for (int x = 0; x < Columns; x++)
-            {
-                var a = cells[y, x];
-                var b = other.cells[y, x];
-                if (a.Text != b.Text || a.Style != b.Style || a.Continuation != b.Continuation)
-                    return false;
-            }
-        return true;
     }
 
     public bool CursorAtRightEdge => int.Parse(Regex.Match(Cursor,@"\x1b\[\d+;(\d+)H").Groups[1].Value)>=cells.GetLength(1);

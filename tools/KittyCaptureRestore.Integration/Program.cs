@@ -3,13 +3,6 @@ using CSharpFar.Console.Ansi;
 using CSharpFar.Console;
 using CSharpFar.Console.Models;
 
-if (args is ["snapshot-spike-windows", var reportPath])
-    return SnapshotCompositionSpike.RunWindows(reportPath);
-if (args is ["snapshot-spike-exit-alt", .. var exitArgs])
-    return SnapshotCompositionSpike.RunAlternateExitProbe(exitArgs.Contains("hold", StringComparer.Ordinal));
-if (Environment.GetEnvironmentVariable("CSF_SNAPSHOT_SPIKE") == "1")
-    return await SnapshotCompositionSpike.RunKittyAsync();
-
 string? output = Environment.GetEnvironmentVariable("CSF_KITTY_TEST_OUTPUT");
 string? socket = Environment.GetEnvironmentVariable("CSF_KITTY_TEST_SOCKET");
 if (output is null || socket is null ||
