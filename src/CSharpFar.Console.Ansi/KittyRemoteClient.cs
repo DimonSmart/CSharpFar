@@ -156,16 +156,16 @@ internal sealed class KittyRemoteClient
         RequestAsync("get-text", new { match = _match, extent = "screen", ansi = true, cursor = true, wrap_markers = true }, cancellationToken);
 
     internal async Task ScrollToBottomAsync(CancellationToken cancellationToken = default) =>
-        _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "end", null } }, cancellationToken).ConfigureAwait(false);
+        _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "end", null } }, cancellationToken, TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
 
     // Integration harness only; never used by the application's background render.
     internal async Task ScrollToTopForTestAsync(CancellationToken cancellationToken = default) =>
-        _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "start", null } }, cancellationToken).ConfigureAwait(false);
+        _ = await RequestAsync("scroll-window", new { match = _match, amount = new object?[] { "start", null } }, cancellationToken, TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
 
-    private async Task<string> RequestAsync(string command, object payload, CancellationToken cancellationToken)
+    private async Task<string> RequestAsync(string command, object payload, CancellationToken cancellationToken, TimeSpan? operationTimeout = null)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(_timeout);
+        budget.CancelAfter(operationTimeout ?? _timeout);
         var token = budget.Token;
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await socket.ConnectAsync(new UnixDomainSocketEndPoint(_path), token).ConfigureAwait(false);

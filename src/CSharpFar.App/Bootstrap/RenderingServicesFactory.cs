@@ -52,6 +52,8 @@ internal static class RenderingServicesFactory
                     : binding.Label);
         var commandLineRenderer = new ApplicationCommandLineRenderer(
             () => session.App.Palette);
+        if (terminalScreenMode is IGuardedTerminalOverlay guardedOverlay)
+            guardedOverlay.Configure(settings.Application.KittyScreenCaptureEnabled);
         var shellUnderlay = new ShellUnderlayService(screen);
         var terminalSurface = new TerminalSurfaceController(
             screen,

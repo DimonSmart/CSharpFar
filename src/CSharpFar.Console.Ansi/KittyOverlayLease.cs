@@ -11,35 +11,40 @@ internal sealed class KittyOverlayLease
     private readonly long _generation;
     private readonly KittyTextSnapshot _underlay;
     private readonly string _restore;
+    private readonly KittyRegion? _allowedOutside;
+    private readonly bool _preserveCurrentCursor;
     private KittyTextSnapshot? _expected;
 
     private KittyOverlayLease(KittyWindowIdentity identity, long generation, KittyTextSnapshot underlay,
-        KittyRegion region, string restore)
+        KittyRegion region, string restore, KittyRegion? allowedOutside, bool preserveCurrentCursor)
     {
         _identity = identity;
         _generation = generation;
         _underlay = underlay;
         Region = region;
         _restore = restore;
+        _allowedOutside = allowedOutside;
+        _preserveCurrentCursor = preserveCurrentCursor;
     }
 
     internal KittyRegion Region { get; }
 
     internal static KittyOverlayLease? TryCreate(KittyWindowIdentity identity, long generation,
-        bool viewportAtBottom, KittyTextSnapshot original, KittyRegion requested)
+        bool viewportAtBottom, KittyTextSnapshot original, KittyRegion requested,
+        KittyRegion? allowedOutside = null, bool preserveCurrentCursor = false)
     {
         if (!viewportAtBottom || identity.AlternateScreen)
             return null;
         KittyRegion expanded = original.Expand(requested);
         if (!original.Safe(expanded))
             return null;
-        return new(identity, generation, original, expanded, original.Restore(expanded));
+        return new(identity, generation, original, expanded, original.Restore(expanded), allowedOutside, preserveCurrentCursor);
     }
 
     internal bool TryCommit(KittyWindowIdentity identity, long generation, bool viewportAtBottom, KittyTextSnapshot painted)
     {
         if (!IsCurrent(identity, generation, viewportAtBottom) ||
-            _underlay.Difference(painted, Region, outside: true) != 0)
+            _underlay.Difference(painted, Region, outside: true, except: _allowedOutside) != 0)
             return false;
         _expected = painted;
         return true;
@@ -52,9 +57,14 @@ internal sealed class KittyOverlayLease
         if (!IsCurrent(identity, generation, viewportAtBottom) || _expected is null ||
             !_expected.SamePhysicalContent(current))
             return false;
-        restore = _restore;
+        if (_preserveCurrentCursor && current.CursorAtRightEdge)
+            return false;
+        restore = _preserveCurrentCursor ? _underlay.Restore(Region, current.Cursor) : _restore;
         return true;
     }
+
+    internal bool VerifyRestored(KittyTextSnapshot beforeRestore, KittyTextSnapshot restored) =>
+        _underlay.MatchesRestoredRegion(beforeRestore, restored, Region);
 
     private bool IsCurrent(KittyWindowIdentity identity, long generation, bool viewportAtBottom) =>
         viewportAtBottom && identity == _identity && generation == _generation;

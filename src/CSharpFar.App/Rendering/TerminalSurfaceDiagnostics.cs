@@ -14,4 +14,7 @@ internal sealed record TerminalSurfaceDiagnostics(
     string InputBackend,
     bool? MouseTrackingEnabled,
     KeyboardProtocolSnapshot KeyboardProtocol,
-    ModifierKeyTrackingSnapshot ModifierKeyTracking);
+    ModifierKeyTrackingSnapshot ModifierKeyTracking)
+{
+    public string GuardedOverlayStatus { get; init; } = "NotApplicable";
+}

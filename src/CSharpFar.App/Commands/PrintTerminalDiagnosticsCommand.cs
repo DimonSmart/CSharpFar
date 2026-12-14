@@ -80,6 +80,7 @@ internal sealed class PrintTerminalDiagnosticsCommand(TerminalSurfaceController 
             global::System.Console.WriteLine($"  Terminal screen mode supported: {Value(terminal.IsTerminalScreenModeSupported)}");
             global::System.Console.WriteLine($"  Application screen active: {Value(terminal.IsApplicationScreenActive)}");
             global::System.Console.WriteLine($"  Uses legacy console mode: {terminal.UsesLegacyConsoleMode}");
+            global::System.Console.WriteLine($"  Guarded terminal overlay: {terminal.GuardedOverlayStatus}");
             WriteConsoleInputDiagnostics(global::System.Console.Out, terminal);
             WriteModifierTrackingDiagnostics(global::System.Console.Out, terminal.ModifierKeyTracking);
         });

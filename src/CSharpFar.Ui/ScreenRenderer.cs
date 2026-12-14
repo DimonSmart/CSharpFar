@@ -18,6 +18,7 @@ public sealed class ScreenRenderer
         Application,
         CapturedExternalSurface,
         UncapturedExternalSurface,
+        ReadOnlyExternalSurface,
     }
 
     private readonly IConsoleDriver _driver;
@@ -185,6 +186,18 @@ public sealed class ScreenRenderer
         return BeginFrame(viewport, FrameOwnership.CapturedExternalSurface);
     }
 
+    // A logical frame can detach its interactive layers without writing anything
+    // to the terminal viewport while the user is viewing scrollback.
+    public IDisposable BeginReadOnlyExternalFrame()
+    {
+        if (_frameActive)
+            throw new InvalidOperationException("A render frame is already active.");
+        _frontBufferKnown = false;
+        _frontBufferViewport = null;
+        _forceFullFrame = true;
+        return BeginFrame(_driver.GetViewport(), FrameOwnership.ReadOnlyExternalSurface);
+    }
+
     private IDisposable BeginFrame(ConsoleViewport viewport, FrameOwnership ownership)
     {
         var size = viewport.Size;
@@ -350,7 +363,7 @@ public sealed class ScreenRenderer
 
     public void ClearScreen()
     {
-        if (_frameActive && _frameOwnership == FrameOwnership.UncapturedExternalSurface)
+        if (_frameActive && _frameOwnership is FrameOwnership.UncapturedExternalSurface or FrameOwnership.ReadOnlyExternalSurface)
             throw new InvalidOperationException("Cannot clear an uncaptured external surface.");
         var size = _driver.GetSize();
         _driver.ClearRegion(new Rect(0, 0, size.Width, size.Height));
@@ -517,6 +530,8 @@ public sealed class ScreenRenderer
         var frameStopwatch = Stopwatch.StartNew();
         try
         {
+            if (_frameOwnership == FrameOwnership.ReadOnlyExternalSurface)
+                return;
             var present = FlushFrame();
 
             if (!FrameWasInterrupted &&

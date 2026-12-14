@@ -308,6 +308,7 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
     private readonly RoutedScrollbarSurface _rightPanelScrollbar = new(ApplicationTargetIds.RightPanelScrollbar);
     private readonly PendingInvalidation<ApplicationRenderPart> _invalidation = new(ApplicationRenderPart.Full);
     private bool _hidden;
+    private bool _guardedReadOnlyFrame;
     private ApplicationUiInputPacket? _pendingInput;
 
     public ApplicationUiSurface(ScreenRenderer screen, ApplicationRenderContext context, ApplicationRenderCoordinator coordinator)
@@ -335,8 +336,21 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
         return true;
     }
 
+    public void RefreshHiddenGuardedInput()
+    {
+        if (_context.App.WorkspaceMode != ApplicationWorkspaceMode.HiddenCommandLine ||
+            !_context.TerminalSurface.UsesGuardedOverlay)
+            return;
+        bool? bottom = _context.TerminalSurface.RefreshGuardedViewport();
+        if (bottom.HasValue)
+            _context.Ui.HiddenUiDetachedByScroll = !bottom.Value;
+        if (_context.Ui.HiddenUiDetachedByScroll)
+            _context.CommandCompletion.CloseForHiddenScroll();
+    }
+
     public IDisposable BeginFrame(UiRenderRequest request)
     {
+        _guardedReadOnlyFrame = false;
         _hidden = _context.App.WorkspaceMode == ApplicationWorkspaceMode.HiddenCommandLine;
         if (!_hidden)
             _context.Ui.HiddenUiDetachedByScroll = false;
@@ -348,6 +362,8 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
 
         if (request.IsResizeRecovery)
         {
+            if (_context.TerminalSurface.UsesGuardedOverlay)
+                _context.CommandCompletion.CloseForHiddenScroll();
             if (_context.TerminalSurface.UsesTerminalScreenMode)
                 _context.TerminalSurface.BeginHiddenResize();
             ConsoleViewport resizeViewport = _context.TerminalSurface.WaitForStableHiddenGeometry();
@@ -363,7 +379,30 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
         var overlayBounds = new Rect(0, row, viewport.Width, 1);
         CommandCompletionState completion = _context.CommandCompletion;
         if (!_screen.SupportsPhysicalScreenCapture)
-            completion.ClearMatches();
+        {
+            if (_context.TerminalSurface.UsesGuardedOverlay)
+            {
+                RefreshHiddenGuardedInput();
+                if (_context.Ui.HiddenUiDetachedByScroll)
+                {
+                    _guardedReadOnlyFrame = true;
+                    return _screen.BeginReadOnlyExternalFrame();
+                }
+                if (completion.Visible)
+                {
+                    var layout = CommandCompletionLayout.Calculate(viewport.Size, completion.List.Count);
+                    if (!layout.IsVisible || !_context.TerminalSurface.TryPrepareGuardedPopup(viewport, layout.PopupBounds, overlayBounds))
+                    {
+                        completion.ClearMatches();
+                        _context.TerminalSurface.RemoveHiddenOverlay();
+                    }
+                }
+                else
+                    _context.TerminalSurface.RemoveHiddenOverlay();
+            }
+            else
+                completion.ClearMatches();
+        }
         if (completion.Visible)
         {
             CommandCompletionLayoutFrame layout = CommandCompletionLayout.Calculate(viewport.Size, completion.List.Count);
@@ -414,8 +453,12 @@ internal sealed class ApplicationUiSurface : UiLayer<ApplicationUiFrame>, IUiSur
 
     public void CompleteFrame(UiFrameCompletion completion)
     {
-        if (_hidden && completion.WasCommitted)
+        if (_hidden && !completion.WasCommitted)
+            _context.TerminalSurface.InvalidateGuardedPopup();
+        if (_hidden && completion.WasCommitted && !_guardedReadOnlyFrame)
         {
+            if (!_context.TerminalSurface.TryCommitGuardedPopup())
+                _context.CommandCompletion.ClearMatches();
             _context.TerminalSurface.MarkHiddenCommandLineRenderCompleted();
             _context.Ui.HiddenUiDetachedByScroll = !_context.TerminalSurface.IsHiddenViewportPinnedToBottom;
         }

@@ -5,7 +5,7 @@ using CSharpFar.Console.Models;
 
 namespace CSharpFar.Console.Ansi;
 
-public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWriter, ITerminalScreenMode, IConsoleOutputModeDriver, IConsoleInputDiagnostics, IDisposable
+public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWriter, ITerminalScreenMode, IConsoleOutputModeDriver, IConsoleInputDiagnostics, IGuardedTerminalOverlay, IDisposable
 {
     private const string ClearScreen = "\x1b[2J";
     private const string CursorHome = "\x1b[H";
@@ -26,6 +26,7 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
     private readonly AnsiCursorPositionCache _cursorPosition = new();
     private bool? _cursorVisible;
     private bool _disposed;
+    private readonly KittyGuardedOverlaySession _kittyOverlay;
     private readonly System.Text.StringBuilder _frameOutput = new();
 
     public static AnsiTerminalConsoleDriver CreateLinux() => CreateLinux(enhancedKeyboardRequested: true);
@@ -59,6 +60,7 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
             WriteControl,
             terminalMode: _terminalModeFactory(),
             enhancedKeyboardRequested: enhancedKeyboardRequested);
+        _kittyOverlay = new(GetViewport, () => TrySynchronizeOutput(), RestoreKittyOverlay);
     }
 
     public bool IsSupported => true;
@@ -311,6 +313,25 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
     internal bool TrySynchronizeOutput(CancellationToken cancellationToken = default) =>
         _inputReader is UnixRawTerminalInputReader raw && raw.TrySynchronizeOutput(cancellationToken);
 
+    void IGuardedTerminalOverlay.Configure(bool enabled) => _kittyOverlay.Configure(enabled,
+        Environment.GetEnvironmentVariable("KITTY_WINDOW_ID"), Environment.GetEnvironmentVariable("KITTY_LISTEN_ON"));
+    bool IGuardedTerminalOverlay.Enabled => _kittyOverlay.Enabled;
+    string IGuardedTerminalOverlay.Status => _kittyOverlay.Status;
+    bool? IGuardedTerminalOverlay.GetViewportAtBottom() => _kittyOverlay.GetViewportAtBottom();
+    bool IGuardedTerminalOverlay.TryScrollToBottom() => _kittyOverlay.TryScrollToBottom();
+    bool IGuardedTerminalOverlay.TryPrepare(ConsoleViewport viewport, Rect popup, Rect commandLine) =>
+        _kittyOverlay.TryPrepare(viewport, popup, commandLine);
+    bool IGuardedTerminalOverlay.TryCommit() => _kittyOverlay.TryCommit();
+    bool IGuardedTerminalOverlay.TryRemove() => _kittyOverlay.TryRemove();
+    void IGuardedTerminalOverlay.Invalidate() => _kittyOverlay.Invalidate();
+
+    private void RestoreKittyOverlay(string sequence)
+    {
+        WriteControl(sequence);
+        ResetCachedState();
+        _cursorVisible = null;
+    }
+
     public bool SupportsPhysicalScreenCapture => false;
 
     public ScreenSnapshot Capture(Rect region) =>
@@ -344,6 +365,8 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
             return;
         }
 
+        _kittyOverlay.TryRemove();
+        _kittyOverlay.Invalidate();
         SetMouseTrackingEnabled(enabled: false);
         PrepareKeyboardScreenChange();
         WriteControl(EnterAltScreen + ClearScreen + CursorHome);
@@ -388,6 +411,8 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
 
     public IDisposable EnterChildProcessConsoleMode()
     {
+        _kittyOverlay.TryRemove();
+        _kittyOverlay.Invalidate();
         // Install protection before cooked mode can deliver SIGINT to the
         // foreground process group. The child still receives its own signal.
         var scope = new ChildProcessConsoleModeScope(this);
@@ -410,6 +435,8 @@ public sealed class AnsiTerminalConsoleDriver : IConsoleDriver, IConsoleFrameWri
 
     public void RestoreTerminal()
     {
+        _kittyOverlay.TryRemove();
+        _kittyOverlay.Invalidate();
         try
         {
             _diagnosticTerminalMode?.RestoreOriginalMode();

@@ -17,6 +17,7 @@ internal sealed class TerminalSurfaceController
     private readonly ShellUnderlayService _shellUnderlay;
     private readonly UiTransientState _ui;
     private readonly Func<ApplicationWorkspaceMode> _workspaceMode;
+    private readonly IGuardedTerminalOverlay? _guardedOverlay;
     private bool _hiddenViewportPinnedToBottom;
     private bool _hiddenResizeStartedPinnedToBottom;
 
@@ -29,6 +30,7 @@ internal sealed class TerminalSurfaceController
     {
         _screen = screen;
         _terminalScreenMode = terminalScreenMode;
+        _guardedOverlay = terminalScreenMode as IGuardedTerminalOverlay;
         _shellUnderlay = shellUnderlay;
         _ui = ui;
         _workspaceMode = workspaceMode;
@@ -38,6 +40,28 @@ internal sealed class TerminalSurfaceController
         _terminalScreenMode?.IsSupported == true;
 
     public bool IsHiddenViewportPinnedToBottom => _hiddenViewportPinnedToBottom;
+    public bool UsesGuardedOverlay => !_screen.SupportsPhysicalScreenCapture && _guardedOverlay?.Enabled == true;
+
+    public bool? RefreshGuardedViewport()
+    {
+        if (!UsesGuardedOverlay)
+            return null;
+        bool? bottom = _guardedOverlay!.GetViewportAtBottom();
+        if (bottom.HasValue)
+            _hiddenViewportPinnedToBottom = bottom.Value;
+        return bottom;
+    }
+
+    public bool TryPrepareGuardedPopup(ConsoleViewport viewport, Rect popup, Rect commandLine) =>
+        UsesGuardedOverlay && _guardedOverlay!.TryPrepare(viewport, popup, commandLine);
+
+    public bool TryCommitGuardedPopup() => !UsesGuardedOverlay || _guardedOverlay!.TryCommit();
+
+    public void InvalidateGuardedPopup() => _guardedOverlay?.Invalidate();
+
+    private bool ScrollToBottom() => UsesGuardedOverlay
+        ? _guardedOverlay!.TryScrollToBottom()
+        : _screen.TryScrollViewportToBottom();
 
     public TerminalSurfaceDiagnostics GetDiagnostics()
     {
@@ -58,7 +82,10 @@ internal sealed class TerminalSurfaceController
                 CanTrackShiftOnly: false,
                 Status: ModifierKeyTrackingStatus.PlatformNotSupported,
                 FailureReason: null,
-                Devices: []));
+                Devices: []))
+        {
+            GuardedOverlayStatus = _guardedOverlay?.Status ?? "NotApplicable"
+        };
     }
 
     public TerminalSurfaceSnapshot GetSnapshot() =>
@@ -73,8 +100,11 @@ internal sealed class TerminalSurfaceController
     public void PrepareHiddenOverlay(ConsoleViewport viewport, Rect bounds) =>
         _shellUnderlay.PrepareHiddenOverlay(viewport, bounds);
 
-    public void RemoveHiddenOverlay() =>
+    public void RemoveHiddenOverlay()
+    {
+        _guardedOverlay?.TryRemove();
         _shellUnderlay.RemoveHiddenOverlay();
+    }
 
     public void RestoreOrClearVisibleArea() =>
         _shellUnderlay.RestoreOrClearVisibleArea();
@@ -84,14 +114,14 @@ internal sealed class TerminalSurfaceController
         if (IsPanelsMode)
             return false;
 
-        bool scrolled = _screen.TryScrollViewportToBottom();
+        bool scrolled = ScrollToBottom();
         if (!scrolled)
         {
             RefreshHiddenViewportPinnedState();
             return false;
         }
 
-        _shellUnderlay.RemoveHiddenOverlay();
+        RemoveHiddenOverlay();
 
         if (UsesTerminalScreenMode)
             SyncRendererWithCurrentMainScreenViewport();
@@ -121,8 +151,8 @@ internal sealed class TerminalSurfaceController
 
     public void ScrollToBottomAndSyncViewport()
     {
-        _screen.TryScrollViewportToBottom();
-        _shellUnderlay.RemoveHiddenOverlay();
+        ScrollToBottom();
+        RemoveHiddenOverlay();
         _ui.LastRenderViewport = _screen.GetViewport();
         _hiddenViewportPinnedToBottom = true;
     }
@@ -133,8 +163,8 @@ internal sealed class TerminalSurfaceController
 
         if (UsesTerminalScreenMode)
         {
-            _screen.TryScrollViewportToBottom();
-            _shellUnderlay.RemoveHiddenOverlay();
+            ScrollToBottom();
+            RemoveHiddenOverlay();
             SyncRendererWithCurrentMainScreenViewport();
             _hiddenViewportPinnedToBottom = true;
             return;
@@ -154,7 +184,7 @@ internal sealed class TerminalSurfaceController
 
         HiddenResizeTrace.Write(
             $"PrepareHiddenResize stableViewport={HiddenResizeTrace.Viewport(_screen.GetViewport())}");
-        _shellUnderlay.RemoveHiddenOverlay();
+        RemoveHiddenOverlay();
         HiddenResizeTrace.Write(
             $"PrepareHiddenResize afterOverlayRemove viewport={HiddenResizeTrace.Viewport(_screen.GetViewport())}");
 
@@ -171,8 +201,14 @@ internal sealed class TerminalSurfaceController
             return;
 
         _hiddenResizeStartedPinnedToBottom = _hiddenViewportPinnedToBottom;
+        if (UsesGuardedOverlay)
+        {
+            InvalidateGuardedPopup();
+            _hiddenResizeStartedPinnedToBottom = false;
+            return;
+        }
         if (_hiddenResizeStartedPinnedToBottom)
-            _screen.TryScrollViewportToBottom();
+            ScrollToBottom();
 
         HiddenResizeTrace.Write(
             $"BeginHiddenResize remove transient overlay viewport={HiddenResizeTrace.Viewport(_screen.GetViewport())}");
@@ -236,19 +272,22 @@ internal sealed class TerminalSurfaceController
         if (UsesTerminalScreenMode)
         {
             _terminalScreenMode!.EnsureMainScreen();
-            _screen.TryScrollViewportToBottom();
-            _shellUnderlay.RemoveHiddenOverlay();
+            ScrollToBottom();
+            RemoveHiddenOverlay();
             SyncRendererWithCurrentMainScreenViewport();
             _hiddenViewportPinnedToBottom = true;
             return;
         }
 
-        _shellUnderlay.RemoveHiddenOverlay();
+        RemoveHiddenOverlay();
         _screen.SetConsoleScrollbackEnabled(true);
     }
 
-    public void RestoreTerminal() =>
+    public void RestoreTerminal()
+    {
+        RemoveHiddenOverlay();
         _terminalScreenMode?.RestoreTerminal();
+    }
 
     public bool TryAcceptViewportChange(ConsoleViewport viewport, ConsoleViewportChange change)
     {
@@ -274,6 +313,11 @@ internal sealed class TerminalSurfaceController
 
     private void RefreshHiddenViewportPinnedState()
     {
+        if (UsesGuardedOverlay)
+        {
+            RefreshGuardedViewport();
+            return;
+        }
         if (_screen.TryIsViewportAtBottom(out bool isAtBottom))
             _hiddenViewportPinnedToBottom = isAtBottom;
     }

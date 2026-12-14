@@ -344,3 +344,13 @@ CSharpFar.Console.Input.KeyConsoleInputEvent.ExtendedModifiers.get -> CSharpFar.
 CSharpFar.Console.Input.KeyConsoleInputEvent.ExtendedModifiers.init -> void
 CSharpFar.Console.Input.KeyConsoleInputEvent.TryGetMacTextEditingShortcut(out System.ConsoleKeyInfo shortcut) -> bool
 CSharpFar.Console.IConsoleDriver.SupportsPhysicalScreenCapture.get -> bool
+CSharpFar.Console.IGuardedTerminalOverlay
+CSharpFar.Console.IGuardedTerminalOverlay.Configure(bool enabled) -> void
+CSharpFar.Console.IGuardedTerminalOverlay.Enabled.get -> bool
+CSharpFar.Console.IGuardedTerminalOverlay.Status.get -> string!
+CSharpFar.Console.IGuardedTerminalOverlay.GetViewportAtBottom() -> bool?
+CSharpFar.Console.IGuardedTerminalOverlay.TryScrollToBottom() -> bool
+CSharpFar.Console.IGuardedTerminalOverlay.TryPrepare(CSharpFar.Console.Models.ConsoleViewport viewport, CSharpFar.Console.Models.Rect popup, CSharpFar.Console.Models.Rect commandLine) -> bool
+CSharpFar.Console.IGuardedTerminalOverlay.TryCommit() -> bool
+CSharpFar.Console.IGuardedTerminalOverlay.TryRemove() -> bool
+CSharpFar.Console.IGuardedTerminalOverlay.Invalidate() -> void

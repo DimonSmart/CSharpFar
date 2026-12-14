@@ -193,7 +193,7 @@ internal sealed class KittyTextSnapshot
         }
         return true;
     }
-    public string Restore(KittyRegion r)
+    public string Restore(KittyRegion r, string? cursor = null)
     {
         if(!Safe(r))throw new NotSupportedException("Snapshot cannot be safely restored");
         const string closeLink="\u001b]8;;\u001b\\";
@@ -226,9 +226,9 @@ internal sealed class KittyTextSnapshot
             }
         }
         if(activeLink!="")s.Append(closeLink);
-        return s.Append(E+"0m"+E+"?7h").Append(Cursor).ToString();
+        return s.Append(E+"0m"+E+"?7h").Append(cursor ?? Cursor).ToString();
     }
-    public int Difference(KittyTextSnapshot other,KittyRegion? r,bool outside=false)
+    public int Difference(KittyTextSnapshot other,KittyRegion? r,bool outside=false, KittyRegion? except=null)
     {
         if (cells.GetLength(0) != other.cells.GetLength(0) || cells.GetLength(1) != other.cells.GetLength(1))
             throw new ArgumentException("Incompatible snapshot dimensions", nameof(other));
@@ -237,10 +237,25 @@ internal sealed class KittyTextSnapshot
         for(int y=0;y<cells.GetLength(0);y++)for(int x=0;x<cells.GetLength(1);x++)
         {
             bool inside=r is null || (x>=r.Value.X && x<r.Value.X+r.Value.W && y>=r.Value.Y && y<r.Value.Y+r.Value.H);
-            if(inside!=outside && cells[y,x]!=other.cells[y,x])count++;
+            bool excluded = except is { } e && x >= e.X && x < e.X + e.W && y >= e.Y && y < e.Y + e.H;
+            if(!excluded && inside!=outside && cells[y,x]!=other.cells[y,x])count++;
         }
         return count;
     }
+    internal bool MatchesRestoredRegion(KittyTextSnapshot beforeRestore, KittyTextSnapshot restored, KittyRegion region)
+    {
+        if (beforeRestore.Cursor != restored.Cursor || Difference(restored, region) != 0 ||
+            beforeRestore.Difference(restored, region, outside: true) != 0)
+            return false;
+        for (int y = 0; y < Wrap.Length; y++)
+        {
+            bool affected = y >= region.Y && y < region.Y + region.H;
+            if (restored.Wrap[y] != (affected ? Wrap[y] : beforeRestore.Wrap[y]))
+                return false;
+        }
+        return true;
+    }
+
     internal bool SamePhysicalContent(KittyTextSnapshot other)
     {
         if (cells.GetLength(0) != other.cells.GetLength(0) || cells.GetLength(1) != other.cells.GetLength(1))
