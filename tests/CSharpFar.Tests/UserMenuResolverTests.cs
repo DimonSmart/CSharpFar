@@ -47,6 +47,17 @@ public sealed class UserMenuResolverTests : IDisposable
         Assert.Equal(project, resolved.Sections[0].Items[0].MenuDirectory);
         Assert.Equal(Path.Combine(_root, "Workspace"), resolved.Sections[1].Items[0].MenuDirectory);
         Assert.Equal(Path.Combine(_root, "global"), resolved.Sections[2].Items[0].MenuDirectory);
+
+        var globalFirst = UserMenuResolver.Resolve(global, PlatformKind.Linux, src, globalMenuFirst: true);
+
+        Assert.True(globalFirst.HasLocalMenus);
+        Assert.Equal(["Global", "Project", "Workspace"], globalFirst.Sections.Select(x => x.Label));
+        Assert.Equal(
+            ["Global build", "Global command", "Project build", "Files", "Shared build", "Lint", "Files"],
+            globalFirst.Sections.SelectMany(x => x.Items).Select(x => x.Item.Title));
+        Assert.Equal(Path.Combine(_root, "global"), globalFirst.Sections[0].Items[0].MenuDirectory);
+        Assert.Equal(project, globalFirst.Sections[1].Items[0].MenuDirectory);
+        Assert.Equal(Path.Combine(_root, "Workspace"), globalFirst.Sections[2].Items[0].MenuDirectory);
     }
 
     [Fact]
@@ -70,8 +81,10 @@ public sealed class UserMenuResolverTests : IDisposable
         Assert.Equal(["Linux build", "Fallback", "Other"], linux.Sections.SelectMany(x => x.Items).Select(x => x.Item.Title));
     }
 
-    [Fact]
-    public void InvalidLocalFileBlocksPartialMenuButExplicitGlobalModeSkipsIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvalidLocalFileBlocksPartialMenuButExplicitGlobalModeSkipsIt(bool globalMenuFirst)
     {
         string src = Path.Combine(_root, "A");
         WriteMenu(src, """
@@ -80,10 +93,10 @@ public sealed class UserMenuResolverTests : IDisposable
         var global = Global(new UserMenuItem { Title = "Global" });
 
         var error = Assert.Throws<InvalidDataException>(() =>
-            UserMenuResolver.Resolve(global, PlatformKind.Windows, src));
+            UserMenuResolver.Resolve(global, PlatformKind.Windows, src, globalMenuFirst));
         Assert.Contains(Path.Combine(src, UserMenuResolver.LocalFileName), error.Message, StringComparison.Ordinal);
 
-        var globalOnly = UserMenuResolver.Resolve(global, PlatformKind.Windows, null);
+        var globalOnly = UserMenuResolver.Resolve(global, PlatformKind.Windows, null, globalMenuFirst);
         Assert.False(globalOnly.HasLocalMenus);
         Assert.Equal("Global", Assert.Single(Assert.Single(globalOnly.Sections).Items).Item.Title);
     }

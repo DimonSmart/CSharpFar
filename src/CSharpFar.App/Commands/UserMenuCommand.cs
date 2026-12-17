@@ -17,7 +17,7 @@ using CSharpFar.Shell;
 
 namespace CSharpFar.App.Commands;
 
-internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver, PanelController controller, PanelWorkspaceController workspace, FilePanelSourceRegistry sourceRegistry, UserMenuStore userMenu, DialogService dialogs, FormFieldFactory fields, CommandLineCommandExecutor commandExecutor, bool globalOnly = false) : IApplicationCommand
+internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver, PanelController controller, PanelWorkspaceController workspace, FilePanelSourceRegistry sourceRegistry, UserMenuStore userMenu, DialogService dialogs, FormFieldFactory fields, CommandLineCommandExecutor commandExecutor, AppSettingsAlias settings, bool globalOnly = false) : IApplicationCommand
 {
     public string CommandId => globalOnly ? FunctionKeyCommandIds.GlobalUserMenu : FunctionKeyCommandIds.UserMenu;
 
@@ -37,7 +37,8 @@ internal sealed class UserMenuCommand(PanelCommandTargetResolver targetResolver,
         {
             menu = UserMenuResolver.Resolve(
                 userMenu, platform,
-                !globalOnly && PanelCommandUserMenuOperands.CanUseLocalUserMenu(sourceRegistry, target) ? operands.ActiveDirectory : null);
+                !globalOnly && PanelCommandUserMenuOperands.CanUseLocalUserMenu(sourceRegistry, target) ? operands.ActiveDirectory : null,
+                settings.Application.GlobalMenuFirst);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {

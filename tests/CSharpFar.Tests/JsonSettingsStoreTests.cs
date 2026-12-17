@@ -61,6 +61,7 @@ public class JsonSettingsStoreTests : IDisposable
         var store = new JsonSettingsStore(configDir);
 
         Assert.True(store.Settings.Application.ConfirmExit);
+        Assert.False(store.Settings.Application.GlobalMenuFirst);
         Assert.False(store.Settings.Ui.ConfirmDelete);
         Assert.False(store.Settings.Panels.Options.ShowHiddenAndSystemFiles);
         Assert.False(store.Settings.FileOperations.UseRecycleBinForDelete);
@@ -77,6 +78,7 @@ public class JsonSettingsStoreTests : IDisposable
         var store = new JsonSettingsStore(configDir);
 
         store.Settings.Application.ConfirmExit = false;
+        store.Settings.Application.GlobalMenuFirst = true;
         store.Settings.Panels.Options.ShowHiddenAndSystemFiles = false;
         store.Settings.Panels.LeftStartDirectory = @"C:\Projects";
         store.Settings.FileOperations.PreserveAttributes = false;
@@ -84,6 +86,7 @@ public class JsonSettingsStoreTests : IDisposable
 
         var store2 = new JsonSettingsStore(configDir);
         Assert.False(store2.Settings.Application.ConfirmExit);
+        Assert.True(store2.Settings.Application.GlobalMenuFirst);
         Assert.False(store2.Settings.Panels.Options.ShowHiddenAndSystemFiles);
         Assert.Equal(@"C:\Projects", store2.Settings.Panels.LeftStartDirectory);
         Assert.False(store2.Settings.FileOperations.PreserveAttributes);

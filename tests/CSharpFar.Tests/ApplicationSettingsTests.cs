@@ -196,6 +196,33 @@ public sealed class ApplicationSettingsTests : IDisposable
         Assert.Equal(0, driver.PendingInputCount);
     }
 
+    [Theory]
+    [InlineData(false, ConsoleKey.F10, true)]
+    [InlineData(true, ConsoleKey.F10, false)]
+    [InlineData(false, ConsoleKey.Escape, false)]
+    public void Run_SettingsGlobalMenuFirst_OnlyAppliesOnSave(bool initialValue, ConsoleKey closeKey, bool expectedValue)
+    {
+        var driver = new FakeConsoleDriver();
+        var settings = new AppSettings();
+        settings.Application.ConfirmExit = false;
+        settings.Application.GlobalMenuFirst = initialValue;
+        int saveCount = 0;
+
+        driver.EnqueueKey(new ConsoleKeyInfo('\u0013', ConsoleKey.NoName, shift: false, alt: false, control: true));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.RightArrow, shift: false, alt: false, control: false));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.Tab, shift: false, alt: false, control: false));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.Spacebar, shift: false, alt: false, control: false));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', closeKey, shift: false, alt: false, control: false));
+        driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.F10, shift: false, alt: false, control: false));
+
+        var app = CreateApp("Name", driver, settings, saveSettings: () => saveCount++);
+        app.Run();
+
+        Assert.Equal(expectedValue, settings.Application.GlobalMenuFirst);
+        Assert.Equal(closeKey == ConsoleKey.F10 ? 1 : 0, saveCount);
+        Assert.Equal(0, driver.PendingInputCount);
+    }
+
     [Fact]
     public void Run_SettingsCancel_DoesNotApplyConfirmExit()
     {

@@ -17,7 +17,7 @@ internal static class UserMenuResolver
 {
     public const string LocalFileName = ".csharpfar-menu.json";
 
-    public static ResolvedUserMenu Resolve(UserMenuStore global, PlatformKind platform, string? localDirectory)
+    public static ResolvedUserMenu Resolve(UserMenuStore global, PlatformKind platform, string? localDirectory, bool globalMenuFirst = false)
     {
         var sources = new List<(string Label, string Path, UserMenuItem[] Items)>();
         bool hasLocal = false;
@@ -47,7 +47,8 @@ internal static class UserMenuResolver
         if (globalError is not null)
             throw new InvalidDataException("Invalid user menu '" + global.FilePath + "': " + globalError);
 
-        sources.Add(("Global", global.FilePath, UserMenuItemRules.CloneItems(global.Items)));
+        sources.Insert(globalMenuFirst ? 0 : sources.Count,
+            ("Global", global.FilePath, UserMenuItemRules.CloneItems(global.Items)));
         var sections = new List<ResolvedUserMenuSection>();
         foreach (var source in sources)
         {

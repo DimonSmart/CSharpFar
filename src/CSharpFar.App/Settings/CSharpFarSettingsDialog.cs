@@ -25,7 +25,8 @@ internal sealed record CSharpFarSettingsDialogResult(
     string PaletteName,
     bool EditorSyntaxHighlightingEnabled,
     string EditorSyntaxTheme,
-    string PreferredMacOsTerminal);
+    string PreferredMacOsTerminal,
+    bool GlobalMenuFirst);
 
 internal sealed class CSharpFarSettingsDialog
 {
@@ -45,7 +46,8 @@ internal sealed class CSharpFarSettingsDialog
         string editorSyntaxTheme,
         IEditorSyntaxCatalog syntaxCatalog,
         string preferredMacOsTerminal = MacOsTerminalPreference.Auto,
-        bool? isMacOs = null)
+        bool? isMacOs = null,
+        bool globalMenuFirst = false)
     {
         ArgumentNullException.ThrowIfNull(panels);
         ArgumentNullException.ThrowIfNull(syntaxCatalog);
@@ -66,6 +68,10 @@ internal sealed class CSharpFarSettingsDialog
             "application.confirm-exit",
             "Confirm before exit",
             applicationConfirmExit);
+        var globalMenuOrder = FormControls.CheckBox(
+            "application.global-menu-first",
+            "Global menu first",
+            globalMenuFirst);
         var leftViewMode = FormControls.CompactChoice(
             "panels.left-view-mode",
             "Left panel view",
@@ -145,7 +151,7 @@ internal sealed class CSharpFarSettingsDialog
             new SettingsPage(
                 "application",
                 "Application",
-                [confirmExit]),
+                [confirmExit, globalMenuOrder]),
             new SettingsPage(
                 "panels",
                 "Panels",
@@ -208,7 +214,8 @@ internal sealed class CSharpFarSettingsDialog
             palette.Value,
             syntaxHighlighting.Value,
             syntaxTheme.Value.Name,
-            MacOsTerminalPreference.Normalize(preferredMacOsTerminal));
+            MacOsTerminalPreference.Normalize(preferredMacOsTerminal),
+            globalMenuOrder.Value);
     }
 
     private static string ViewModeLabel(PanelViewMode mode) =>

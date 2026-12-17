@@ -18,6 +18,7 @@ public sealed class AppSettings
     public sealed class ApplicationSettings
     {
         public bool ConfirmExit { get; set; } = true;
+        public bool GlobalMenuFirst { get; set; }
         public bool KittyScreenCaptureEnabled { get; set; }
 
         private string _preferredMacOsTerminal = MacOsTerminalPreference.Auto;

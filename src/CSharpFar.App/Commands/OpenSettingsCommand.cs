@@ -44,12 +44,14 @@ internal sealed class OpenSettingsCommand(AppSettingsAlias settings, PanelSessio
             settings.Editor.SyntaxHighlightingEnabled,
             settings.Editor.SyntaxTheme,
             syntaxCatalog,
-            preferredMacOsTerminal: settings.Application.PreferredMacOsTerminal);
+            preferredMacOsTerminal: settings.Application.PreferredMacOsTerminal,
+            globalMenuFirst: settings.Application.GlobalMenuFirst);
 
         if (result is null)
             return ApplicationCommandResult.Rendered();
 
         settings.Application.ConfirmExit = result.ApplicationConfirmExit;
+        settings.Application.GlobalMenuFirst = result.GlobalMenuFirst;
         settings.Application.PreferredMacOsTerminal = result.PreferredMacOsTerminal;
 
         CSharpFarPanelSettings panels = result.Panels;
