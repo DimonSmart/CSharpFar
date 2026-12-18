@@ -19,9 +19,10 @@ A known scrolled viewport is rendered logically without physical writes.
 Invalidation is fail-closed; a failed restore may leave stale popup cells,
 which is reported in terminal diagnostics rather than hidden by blanking.
 
-Kitty 0.49.2 exposes whole-line `screen.scrolled_by` but not its internal
-fractional pixel offset. The experimental helper therefore refuses to
-capture if `pixel_scroll` is enabled or a scroll animation is active.
+The helper reads whole-line `screen.scrolled_by`; it does not track a fractional
+pixel offset. A live macOS run on Kitty 0.51.1 confirmed that `pixel_scroll=yes`
+reports no capturable screen in this helper, so the experimental path refuses
+Capture whenever pixel scrolling is enabled or a scroll animation is active.
 External uncontrolled writers can still race the verification and replay.
 
 ## Explicit evaluation setup
