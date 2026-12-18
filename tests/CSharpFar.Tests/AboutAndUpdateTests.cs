@@ -113,7 +113,6 @@ public sealed class AboutAndUpdateTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task UpdateCheck_NonSuccessResponseIsUnavailable(HttpStatusCode statusCode)
     {
@@ -125,6 +124,37 @@ public sealed class AboutAndUpdateTests
             await service.CheckAsync(new ReleaseVersion(1, 0, 68), CancellationToken.None);
 
         Assert.Equal(UpdateCheckStatus.Unavailable, result.Status);
+        Assert.False(result.IsRateLimited);
+    }
+
+    [Fact]
+    public async Task UpdateCheck_ForbiddenWithExhaustedRateLimitIsFlaggedAsRateLimited()
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Forbidden);
+        response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", "0");
+        using var client = new HttpClient(new StubHandler((_, _) =>
+            Task.FromResult(response)));
+        var service = new UpdateCheckService(client);
+
+        UpdateCheckResult result =
+            await service.CheckAsync(new ReleaseVersion(1, 0, 68), CancellationToken.None);
+
+        Assert.Equal(UpdateCheckStatus.Unavailable, result.Status);
+        Assert.True(result.IsRateLimited);
+    }
+
+    [Fact]
+    public async Task UpdateCheck_TooManyRequestsIsFlaggedAsRateLimited()
+    {
+        using var client = new HttpClient(new StubHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests))));
+        var service = new UpdateCheckService(client);
+
+        UpdateCheckResult result =
+            await service.CheckAsync(new ReleaseVersion(1, 0, 68), CancellationToken.None);
+
+        Assert.Equal(UpdateCheckStatus.Unavailable, result.Status);
+        Assert.True(result.IsRateLimited);
     }
 
     [Theory]
@@ -279,10 +309,25 @@ public sealed class AboutAndUpdateTests
 
         model.Apply(UpdateCheckResult.Unavailable(new ReleaseVersion(1, 0, 68)));
         Assert.Equal(AboutUpdateState.Unavailable, model.State);
+        Assert.False(model.IsRateLimited);
         Assert.DoesNotContain(
             model.Snapshot().Buttons,
             button => button.Id == "open-release");
     }
+
+    [Fact]
+    public void AboutModel_ExplainsRateLimitExceededWhenUpdateCheckIsRateLimited()
+    {
+        var model = new AboutDialogModel("1.0.68");
+
+        model.Apply(UpdateCheckResult.Unavailable(
+            new ReleaseVersion(1, 0, 68),
+            isRateLimited: true));
+
+        Assert.Equal(AboutUpdateState.Unavailable, model.State);
+        Assert.True(model.IsRateLimited);
+    }
+
 
     [Theory]
     [InlineData(

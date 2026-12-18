@@ -11,8 +11,11 @@ internal sealed record UpdateCheckResult(
     UpdateCheckStatus Status,
     ReleaseVersion? CurrentVersion,
     ReleaseVersion? LatestVersion,
-    Uri? ReleaseUri)
+    Uri? ReleaseUri,
+    bool IsRateLimited = false)
 {
-    public static UpdateCheckResult Unavailable(ReleaseVersion? currentVersion) =>
-        new(UpdateCheckStatus.Unavailable, currentVersion, null, null);
+    public static UpdateCheckResult Unavailable(
+        ReleaseVersion? currentVersion,
+        bool isRateLimited = false) =>
+        new(UpdateCheckStatus.Unavailable, currentVersion, null, null, isRateLimited);
 }

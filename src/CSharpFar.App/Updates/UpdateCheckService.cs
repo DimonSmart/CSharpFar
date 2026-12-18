@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -65,9 +66,13 @@ internal sealed class UpdateCheckService
             LogHttpResponse(response, stopwatch);
             if (!response.IsSuccessStatusCode)
             {
+                bool rateLimited = IsRateLimitResponse(response);
                 return Unavailable(
                     currentVersion,
-                    $"non-success HTTP status {(int)response.StatusCode} {response.ReasonPhrase ?? response.StatusCode.ToString()}");
+                    rateLimited
+                        ? "rate limit exceeded, retry later"
+                        : $"non-success HTTP status {(int)response.StatusCode} {response.ReasonPhrase ?? response.StatusCode.ToString()}",
+                    rateLimited);
             }
 
             await using Stream stream =
@@ -183,7 +188,8 @@ internal sealed class UpdateCheckService
 
     private UpdateCheckResult Unavailable(
         ReleaseVersion? currentVersion,
-        string reason)
+        string reason,
+        bool isRateLimited = false)
     {
         if (_diagnostics.IsEnabled)
         {
@@ -192,7 +198,24 @@ internal sealed class UpdateCheckService
                 $"Result=Unavailable Current={currentVersion?.ToString() ?? "unavailable"} Reason={reason}");
         }
 
-        return UpdateCheckResult.Unavailable(currentVersion);
+        return UpdateCheckResult.Unavailable(currentVersion, isRateLimited);
+    }
+
+    private static bool IsRateLimitResponse(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            return true;
+
+        if (response.StatusCode == HttpStatusCode.Forbidden &&
+            response.Headers.TryGetValues(
+                "X-RateLimit-Remaining",
+                out IEnumerable<string>? remaining) &&
+            remaining.Any(value => value.Trim() == "0"))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private void LogHttpResponse(HttpResponseMessage response, Stopwatch? stopwatch)

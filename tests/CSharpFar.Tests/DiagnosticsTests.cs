@@ -292,10 +292,14 @@ public sealed class DiagnosticsTests
             await service.CheckAsync(new ReleaseVersion(1, 0, 68), CancellationToken.None);
 
         Assert.Equal(UpdateCheckStatus.Unavailable, result.Status);
+        Assert.True(result.IsRateLimited);
         string events = EventText(log);
         Assert.Contains("HTTP 403", events, StringComparison.Ordinal);
         Assert.Contains("X-RateLimit-Remaining=0", events, StringComparison.Ordinal);
-        Assert.Contains("Reason=non-success HTTP status", events, StringComparison.Ordinal);
+        Assert.Contains(
+            "Reason=rate limit exceeded, retry later",
+            events,
+            StringComparison.Ordinal);
     }
 
     [Fact]

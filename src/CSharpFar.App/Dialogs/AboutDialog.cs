@@ -27,6 +27,7 @@ internal sealed class AboutDialogModel
     public Uri? ReleaseUri { get; private set; }
     public bool CanSelfUpdate { get; private set; }
     public string? SelfUpdateStatusText { get; private set; }
+    public bool IsRateLimited { get; private set; }
 
     public void Apply(
         UpdateCheckResult result,
@@ -39,6 +40,7 @@ internal sealed class AboutDialogModel
             _ => AboutUpdateState.Unavailable,
         };
         LatestVersion = result.LatestVersion;
+        IsRateLimited = result.Status == UpdateCheckStatus.Unavailable && result.IsRateLimited;
         ReleaseUri = State == AboutUpdateState.UpdateAvailable ? result.ReleaseUri : null;
         CanSelfUpdate =
             State == AboutUpdateState.UpdateAvailable &&
@@ -98,7 +100,13 @@ internal sealed class AboutDialogModel
                 }
                 break;
             default:
-                rows.Add(FormControls.Label("Unable to check for updates."));
+                rows.Add(FormControls.Label(IsRateLimited
+                    ? "GitHub API rate limit exceeded."
+                    : "Unable to check for updates."));
+                if (IsRateLimited)
+                {
+                    rows.Add(FormControls.Label("Please try again later."));
+                }
                 break;
         }
 
