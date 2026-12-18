@@ -120,9 +120,20 @@ final class CSharpFarDesktopHost: NSObject, NSApplicationDelegate, NSWindowDeleg
     private func hasForegroundChild(_ terminal: LocalProcessTerminalView) -> Bool {
         let descriptor = terminal.process.childfd
         let leader = terminal.process.shellPid
-        guard descriptor >= 0, leader > 0 else { return false }
+        // Do not inject application shortcuts when terminal ownership is unknown.
+        guard descriptor >= 0, leader > 0 else { return true }
         let foreground = tcgetpgrp(descriptor)
-        return foreground > 0 && foreground != leader
+        guard foreground > 0 else { return true }
+        if foreground != leader { return true }
+
+        // Commands started without a separate process group (including shells
+        // waiting for an interactive command) share CSharpFar's foreground group.
+        // A direct child is sufficient evidence that the CLI may not own input.
+        var child: pid_t = 0
+        let result = withUnsafeMutablePointer(to: &child) { pointer in
+            proc_listchildpids(leader, pointer, Int32(MemoryLayout<pid_t>.stride))
+        }
+        return result != 0
     }
 
     private func endSession() {
