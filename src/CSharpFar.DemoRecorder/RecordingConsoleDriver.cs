@@ -17,7 +17,7 @@ internal sealed class RecordingConsoleDriver : IConsoleDriver, IConsoleOutputMod
         _buffer = CreateBuffer(width, height);
     }
 
-    public Action<RecordingConsoleDriver>? BeforeReadInput { get; set; }
+    public Func<RecordingConsoleDriver, bool>? BeforeReadInput { get; set; }
     public bool IsSupported { get; set; }
     public bool IsApplicationScreenActive { get; private set; }
     public int CursorX { get; private set; }
@@ -35,12 +35,20 @@ internal sealed class RecordingConsoleDriver : IConsoleDriver, IConsoleOutputMod
 
     public ConsoleInputEvent ReadInput(bool intercept, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        BeforeReadInput?.Invoke(this);
-        if (_inputQueue.TryDequeue(out ConsoleInputEvent? input))
-            return input;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bool waitingForFrame = BeforeReadInput?.Invoke(this) ?? false;
+            if (_inputQueue.TryDequeue(out ConsoleInputEvent? input))
+                return input;
 
-        throw new InvalidOperationException("No scripted input was available for the recording run.");
+            if (!waitingForFrame)
+                throw new InvalidOperationException("No scripted input was available for the recording run.");
+
+            // Operation dialogs use a cancellable input wait. Let their completion
+            // signal wake the UI instead of delivering the next scripted key early.
+            cancellationToken.WaitHandle.WaitOne(10);
+        }
     }
 
     public bool TryReadInput(bool intercept, [NotNullWhen(true)] out ConsoleInputEvent? inputEvent)

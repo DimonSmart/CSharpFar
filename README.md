@@ -4,9 +4,9 @@
 
 CSharpFar brings the fast, keyboard-first two-panel workflow of classic file managers to a modern C# codebase, with a built-in viewer and editor, powerful file operations, remote file systems, native plugins, mouse interaction, and support for Windows, Linux, and macOS.
 
-[![CSharpFar keyboard-first file manager demo](docs/images/csharpfar-demo.gif)](docs/demo.md)
+[![CSharpFar: a walkthrough of Markdown, editing, batch file operations, archives and diagnostics](docs/images/csharpfar-demo.gif)](docs/demo.md)
 
-The demo runs against an [isolated in-memory file system](docs/demo.md) built from the repository-owned fixture.
+**Watch the 2½-minute walkthrough:** [MP4 video](docs/images/csharpfar-demo.mp4) · [reproduce the demo](docs/demo.md). Follow an AI-course workspace from viewing Markdown and editing Python to batch destination templates, file management, ZIP extraction and built-in diagnostics. The recording uses an isolated in-memory file system; the diagnostic rows are demonstration data.
 
 ## Why CSharpFar?
 

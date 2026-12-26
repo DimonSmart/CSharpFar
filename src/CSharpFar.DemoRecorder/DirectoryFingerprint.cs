@@ -17,10 +17,15 @@ internal sealed class DirectoryFingerprint
             throw new DirectoryNotFoundException($"Fixture directory does not exist: {rootPath}");
 
         var entries = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (string directory in Directory.GetDirectories(rootPath, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(rootPath, directory).Replace('\\', '/');
+            entries["D:" + relative] = string.Empty;
+        }
         foreach (string file in Directory.GetFiles(rootPath, "*", SearchOption.AllDirectories))
         {
             string relative = Path.GetRelativePath(rootPath, file).Replace('\\', '/');
-            entries[relative] = HashFile(file);
+            entries["F:" + relative] = HashFile(file);
         }
 
         return new DirectoryFingerprint(entries);
@@ -29,15 +34,15 @@ internal sealed class DirectoryFingerprint
     public void AssertEqual(DirectoryFingerprint other, string rootPath)
     {
         if (_entries.Count != other._entries.Count)
-            throw new InvalidOperationException($"Fixture file count changed under {rootPath}.");
+            throw new InvalidOperationException($"Fixture entry count changed under {rootPath}.");
 
         foreach ((string relativePath, string hash) in _entries)
         {
             if (!other._entries.TryGetValue(relativePath, out string? otherHash))
-                throw new InvalidOperationException($"Fixture file disappeared during recording: {relativePath}");
+                throw new InvalidOperationException($"Fixture entry disappeared during recording: {relativePath}");
 
             if (!string.Equals(hash, otherHash, StringComparison.Ordinal))
-                throw new InvalidOperationException($"Fixture file changed during recording: {relativePath}");
+                throw new InvalidOperationException($"Fixture entry changed during recording: {relativePath}");
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Diagnostics;
 using CSharpFar.Console.Input;
 using CSharpFar.Console.Models;
 
@@ -19,6 +20,9 @@ internal sealed class DemoRecordingSession
     private int _pendingHoldMs;
     private bool _capturedInitialFrame;
     private bool _completed;
+    private bool _capturePending = true;
+    private long? _expectStarted;
+    private InvalidOperationException? _failure;
 
     public DemoRecordingSession(
         RecordingConsoleDriver driver,
@@ -37,30 +41,62 @@ internal sealed class DemoRecordingSession
         _pendingHoldMs = scenario.DefaultHoldMs;
     }
 
-    public void OnApplicationReady()
+    // Returns true while an asynchronous UI transition has not yet reached
+    // the expected committed frame. In that case the driver supplies no input.
+    public bool OnApplicationReady()
     {
-        ScreenSnapshot snapshot = _driver.CaptureViewport();
-        if (_capturedInitialFrame)
-            _frameWriter.Append(snapshot, _driver.CursorX, _driver.CursorY, _driver.CursorVisible, _pendingHoldMs, _rasterizer, _scenario.FramesPerSecond);
+        if (_failure is not null)
+            throw _failure;
 
-        _capturedInitialFrame = true;
+        ScreenSnapshot snapshot = _driver.CaptureViewport();
+
+        if (_queuedInputs.Count == 0)
+        {
+            while (_stepIndex < _scenario.Steps.Count &&
+                   _scenario.Steps[_stepIndex] is DemoExpectTextStep expect)
+            {
+                string screenText = GetScreenText(snapshot);
+                if (!screenText.Contains(expect.Text, StringComparison.Ordinal))
+                {
+                    _expectStarted ??= Stopwatch.GetTimestamp();
+                    if (Stopwatch.GetElapsedTime(_expectStarted.Value) > TimeSpan.FromSeconds(10))
+                    {
+                        _failure = new InvalidOperationException(
+                            $"Step {_stepIndex + 1}: expected committed frame to contain '{expect.Text}'.{Environment.NewLine}{screenText}");
+                        throw _failure;
+                    }
+                    return true;
+                }
+
+                _stepIndex++;
+                _expectStarted = null;
+            }
+        }
+
+        if (_capturePending)
+        {
+            _frameWriter.Append(snapshot, _driver.CursorX, _driver.CursorY, _driver.CursorVisible, _pendingHoldMs, _rasterizer, _scenario.FramesPerSecond);
+            _capturePending = false;
+            _capturedInitialFrame = true;
+        }
 
         if (TryDispatchQueuedInput())
-            return;
+            return false;
 
         while (_stepIndex < _scenario.Steps.Count)
         {
             DemoScenarioStep step = _scenario.Steps[_stepIndex];
-            _stepIndex++;
 
+            // An assertion following a screenshot or wait still gates the next input.
+            if (step is DemoExpectTextStep)
+                return OnApplicationReady();
+
+            _stepIndex++;
             switch (step)
             {
                 case DemoWaitStep wait:
-                    _pendingHoldMs += wait.DurationMs;
-                    continue;
-
-                case DemoExpectTextStep expect:
-                    AssertContainsText(snapshot, expect.Text);
+                    _frameWriter.Append(snapshot, _driver.CursorX, _driver.CursorY, _driver.CursorVisible,
+                        wait.DurationMs, _rasterizer, _scenario.FramesPerSecond);
                     continue;
 
                 case DemoScreenshotStep screenshot:
@@ -72,16 +108,27 @@ internal sealed class DemoRecordingSession
                         continue;
                     }
 
+                case DemoClickStep click:
+                    if (click.X < 0 || click.Y < 0 || click.X >= _scenario.ViewportWidth || click.Y >= _scenario.ViewportHeight)
+                        throw new InvalidOperationException($"Click ({click.X}, {click.Y}) lies outside the scenario viewport.");
+                    _queuedInputs.Enqueue(new QueuedInput(new MouseConsoleInputEvent(click.X, click.Y,
+                        MouseButton.Left, MouseEventKind.Down, MouseKeyModifiers.None), IntermediateTextHoldMs));
+                    _queuedInputs.Enqueue(new QueuedInput(new MouseConsoleInputEvent(click.X, click.Y,
+                        MouseButton.Left, MouseEventKind.Up, MouseKeyModifiers.None), click.HoldMs));
+                    if (TryDispatchQueuedInput())
+                        return false;
+                    continue;
+
                 case DemoTextStep text:
                     EnqueueText(text);
                     if (TryDispatchQueuedInput())
-                        return;
+                        return false;
                     continue;
 
                 case DemoKeyStep key:
                     _queuedInputs.Enqueue(new QueuedInput(key.Input, key.HoldMs));
                     if (TryDispatchQueuedInput())
-                        return;
+                        return false;
                     continue;
 
                 default:
@@ -90,10 +137,14 @@ internal sealed class DemoRecordingSession
         }
 
         _completed = true;
+        return false;
     }
 
     public void EnsureCompleted()
     {
+        if (_failure is not null)
+            throw _failure;
+
         if (!_completed)
             throw new InvalidOperationException($"Scenario '{_scenario.Name}' ended before all recorder steps completed.");
 
@@ -126,11 +177,12 @@ internal sealed class DemoRecordingSession
 
         _driver.EnqueueInput(queued.Input);
         _pendingHoldMs = queued.HoldMs;
+        _capturePending = true;
         _completed = _queuedInputs.Count == 0 && _stepIndex >= _scenario.Steps.Count;
         return true;
     }
 
-    private static void AssertContainsText(ScreenSnapshot snapshot, string text)
+    private static string GetScreenText(ScreenSnapshot snapshot)
     {
         var builder = new StringBuilder();
         for (int row = 0; row < snapshot.Region.Height; row++)
@@ -140,8 +192,7 @@ internal sealed class DemoRecordingSession
             builder.AppendLine();
         }
 
-        if (!builder.ToString().Contains(text, StringComparison.Ordinal))
-            throw new InvalidOperationException($"Expected committed frame to contain '{text}'.");
+        return builder.ToString();
     }
 
     private readonly record struct QueuedInput(ConsoleInputEvent Input, int HoldMs);

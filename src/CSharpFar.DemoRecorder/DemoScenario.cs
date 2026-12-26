@@ -67,6 +67,7 @@ public sealed record DemoRenderOptions(
 public abstract record DemoScenarioStep;
 
 public sealed record DemoKeyStep(ConsoleInputEvent Input, int HoldMs) : DemoScenarioStep;
+public sealed record DemoClickStep(int X, int Y, int HoldMs) : DemoScenarioStep;
 public sealed record DemoTextStep(string Text, int HoldMs) : DemoScenarioStep;
 public sealed record DemoWaitStep(int DurationMs) : DemoScenarioStep;
 public sealed record DemoExpectTextStep(string Text) : DemoScenarioStep;
@@ -79,6 +80,7 @@ internal static class DemoScenarioStepFactory
         return step.Type switch
         {
             "key" => new DemoKeyStep(ParseKey(step.Key ?? throw Missing("key")), step.HoldMs ?? 600),
+            "click" => new DemoClickStep(step.X ?? throw Missing("x"), step.Y ?? throw Missing("y"), step.HoldMs ?? 600),
             "text" => new DemoTextStep(step.Text ?? string.Empty, step.HoldMs ?? 600),
             "wait" => new DemoWaitStep(step.DurationMs ?? throw Missing("durationMs")),
             "expectText" => new DemoExpectTextStep(step.Text ?? throw Missing("text")),
@@ -109,6 +111,9 @@ internal static class DemoScenarioStepFactory
             "RIGHT" => ConsoleKey.RightArrow,
             "PGDN" or "PAGEDOWN" => ConsoleKey.PageDown,
             "PGUP" or "PAGEUP" => ConsoleKey.PageUp,
+            "BACKSPACE" => ConsoleKey.Backspace,
+            "DELETE" => ConsoleKey.Delete,
+            "INSERT" => ConsoleKey.Insert,
             "HOME" => ConsoleKey.Home,
             "END" => ConsoleKey.End,
             "SPACE" => ConsoleKey.Spacebar,
@@ -166,4 +171,6 @@ internal sealed record DemoScenarioFileStep(
     string? Text,
     int? HoldMs,
     int? DurationMs,
-    string? FileName);
+    string? FileName,
+    int? X,
+    int? Y);

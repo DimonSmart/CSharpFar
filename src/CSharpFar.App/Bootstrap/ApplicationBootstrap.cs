@@ -4,6 +4,7 @@ using CSharpFar.App.Settings;
 using CSharpFar.App.UserMenu;
 using CSharpFar.Console;
 using CSharpFar.Core.Services;
+using CSharpFar.Core.Models;
 using CSharpFar.FileSystem;
 using CSharpFar.Platform.Abstractions;
 
@@ -23,7 +24,7 @@ public static class ApplicationBootstrap
 
         if (runOptions.Mode == ApplicationRunMode.Demo)
         {
-            RunDemo(renderer, platform, settingsStore, runOptions, settings);
+            RunDemo(renderer, settingsStore.ConfigDirectory, runOptions, settings, platform.TerminalScreenMode, platform.Platform);
             return;
         }
 
@@ -43,7 +44,7 @@ public static class ApplicationBootstrap
         var renderer = new ScreenRenderer(driver);
         if (runOptions.Mode == ApplicationRunMode.Demo)
         {
-            RunDemo(renderer, platform, settingsStore, runOptions, settings);
+            RunDemo(renderer, settingsStore.ConfigDirectory, runOptions, settings, platform.TerminalScreenMode, platform.Platform);
             return;
         }
 
@@ -136,12 +137,13 @@ public static class ApplicationBootstrap
         return true;
     }
 
-    private static void RunDemo(
+    internal static void RunDemo(
         ScreenRenderer renderer,
-        IPlatformServices platform,
-        JsonSettingsStore settingsStore,
+        string configDirectory,
         ApplicationRunOptions runOptions,
-        Core.Models.AppSettings settings)
+        Core.Models.AppSettings settings,
+        ITerminalScreenMode? terminalScreenMode,
+        PlatformKind? platform = null)
     {
         if (string.IsNullOrWhiteSpace(runOptions.DemoRootPath))
             throw new InvalidOperationException("Demo mode requires a fixture directory path.");
@@ -154,7 +156,6 @@ public static class ApplicationBootstrap
             settings.History.MaxCommandHistoryItems,
             settings.History.MaxDirectoryHistoryItems,
             settings.History.MaxFileHistoryItems);
-        string configDirectory = settingsStore.ConfigDirectory;
 
         try
         {
@@ -178,11 +179,11 @@ public static class ApplicationBootstrap
                     credentialStore: new DemoModeServices.EmptyCredentialStore(),
                     enableBuiltInNetworkModules: false,
                     configDirectory: configDirectory,
-                    terminalScreenMode: platform.TerminalScreenMode,
+                    terminalScreenMode: terminalScreenMode,
                     runOptions: runOptions,
                     processesAndPorts: new DemoModeServices.DemoProcessesAndPortsPlatformService(),
                     fileUsage: new UnsupportedFileUsagePlatformService("File Usage is unavailable in demo sessions."),
-                    platform: platform.Platform)
+                    platform: platform)
                 .Run();
         }
         finally

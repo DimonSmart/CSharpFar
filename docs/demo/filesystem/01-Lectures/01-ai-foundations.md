@@ -11,3 +11,11 @@
 1. Which AI tasks need structured reasoning?
 2. How does data quality affect downstream behavior?
 3. When is a simple baseline more useful than a complex model?
+
+## Course at a glance
+
+| Topic | Week | Practice |
+| --- | ---: | --- |
+| Foundations | 1 | Classification |
+| Transformers | 2 | Attention |
+| Retrieval | 3 | RAG evaluation |
