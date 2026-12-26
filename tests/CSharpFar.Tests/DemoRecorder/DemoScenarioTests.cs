@@ -13,9 +13,12 @@ public sealed class DemoScenarioTests
         DemoScenario scenario = DemoScenario.Load(path);
 
         Assert.Equal("README demo", scenario.Name);
-        Assert.Equal(120, scenario.ViewportWidth);
-        Assert.Equal(20, scenario.ViewportHeight);
+        Assert.Equal(108, scenario.ViewportWidth);
+        Assert.Equal(27, scenario.ViewportHeight);
         Assert.Contains(scenario.Steps, step => step is DemoScreenshotStep screenshot && screenshot.FileName == "csharpfar-demo.png");
+        Assert.Contains(scenario.Steps, step => step is DemoClickStep);
+        Assert.Contains(scenario.Steps, step => step is DemoExpectTextStep { Text: "Destination template preview" });
+        Assert.Contains(scenario.Steps, step => step is DemoExpectTextStep { Text: "Network Traffic" });
     }
 
     [Fact]

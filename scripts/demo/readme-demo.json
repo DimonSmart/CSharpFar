@@ -1,46 +1,984 @@
 {
   "name": "README demo",
-  "viewportWidth": 120,
-  "viewportHeight": 20,
-  "framesPerSecond": 12,
-  "defaultHoldMs": 1100,
+  "viewportWidth": 108,
+  "viewportHeight": 27,
+  "framesPerSecond": 10,
+  "defaultHoldMs": 600,
   "screenshotFileName": "csharpfar-demo.png",
   "gifFileName": "csharpfar-demo.gif",
   "mp4FileName": "csharpfar-demo.mp4",
   "render": {
-    "cellWidth": 14,
-    "cellHeight": 30,
-    "fontFamily": "Consolas",
-    "fontSize": 24,
-    "padding": 12
+    "cellWidth": 12,
+    "cellHeight": 24,
+    "fontFamily": "DejaVu Sans Mono",
+    "fontSize": 19,
+    "padding": 10
   },
   "steps": [
-    { "type": "wait", "durationMs": 1400 },
-    { "type": "key", "key": "Tab", "holdMs": 900 },
-    { "type": "key", "key": "Tab", "holdMs": 900 },
-    { "type": "key", "key": "Enter", "holdMs": 1500 },
-    { "type": "key", "key": "Down", "holdMs": 900 },
-    { "type": "key", "key": "F3", "holdMs": 2200 },
-    { "type": "key", "key": "F10", "holdMs": 1100 },
-    { "type": "key", "key": "F4", "holdMs": 1800 },
-    { "type": "key", "key": "Right", "holdMs": 120 },
-    { "type": "key", "key": "Right", "holdMs": 500 },
-    { "type": "text", "text": "demo ", "holdMs": 1300 },
-    { "type": "key", "key": "F2", "holdMs": 900 },
-    { "type": "key", "key": "F10", "holdMs": 1400 },
-    { "type": "key", "key": "F5", "holdMs": 2200 },
-    { "type": "key", "key": "Escape", "holdMs": 1100 },
-    { "type": "key", "key": "F6", "holdMs": 2200 },
-    { "type": "key", "key": "Escape", "holdMs": 1100 },
-    { "type": "key", "key": "Shift+F6", "holdMs": 2200 },
-    { "type": "key", "key": "Escape", "holdMs": 1100 },
-    { "type": "key", "key": "F7", "holdMs": 2200 },
-    { "type": "key", "key": "Escape", "holdMs": 1100 },
-    { "type": "key", "key": "Shift+F4", "holdMs": 2200 },
-    { "type": "key", "key": "Escape", "holdMs": 1100 },
-    { "type": "key", "key": "F8", "holdMs": 2200 },
-    { "type": "screenshot", "fileName": "csharpfar-demo.png" },
-    { "type": "key", "key": "Escape", "holdMs": 1100 },
-    { "type": "key", "key": "F10", "holdMs": 1100 }
+    {
+      "type": "screenshot",
+      "fileName": "csharpfar-demo.png"
+    },
+    {
+      "type": "key",
+      "key": "End",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "Professor-Workspace.md"
+    },
+    {
+      "type": "key",
+      "key": "F4",
+      "holdMs": 4500
+    },
+    {
+      "type": "expectText",
+      "text": "A keyboard-first walkthrough"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "01-overview.png"
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+End",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "text",
+      "text": "First: inspect Markdown, raw bytes and code.",
+      "holdMs": 2200
+    },
+    {
+      "type": "key",
+      "key": "F2",
+      "holdMs": 650
+    },
+    {
+      "type": "expectText",
+      "text": "  /Professor-Workspace.md"
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 600
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 700
+    },
+    {
+      "type": "expectText",
+      "text": "01-ai-foundations.md"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "F3",
+      "holdMs": 3500
+    },
+    {
+      "type": "expectText",
+      "text": "AI Foundations"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "02-markdown.png"
+    },
+    {
+      "type": "key",
+      "key": "F5",
+      "holdMs": 2400
+    },
+    {
+      "type": "screenshot",
+      "fileName": "03-raw.png"
+    },
+    {
+      "type": "key",
+      "key": "F5",
+      "holdMs": 1600
+    },
+    {
+      "type": "key",
+      "key": "F4",
+      "holdMs": 2300
+    },
+    {
+      "type": "screenshot",
+      "fileName": "04-hex.png"
+    },
+    {
+      "type": "key",
+      "key": "F4",
+      "holdMs": 700
+    },
+    {
+      "type": "key",
+      "key": "F7",
+      "holdMs": 1100
+    },
+    {
+      "type": "expectText",
+      "text": "Find"
+    },
+    {
+      "type": "text",
+      "text": "evaluation",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 2700
+    },
+    {
+      "type": "screenshot",
+      "fileName": "05-viewer-find.png"
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 600
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "F4",
+      "holdMs": 4200
+    },
+    {
+      "type": "expectText",
+      "text": "def evaluate"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "06-python.png"
+    },
+    {
+      "type": "key",
+      "key": "Alt+F8",
+      "holdMs": 1100
+    },
+    {
+      "type": "text",
+      "text": "5",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1600
+    },
+    {
+      "type": "screenshot",
+      "fileName": "07-goto.png"
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+End",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "text",
+      "text": "# Reviewed in CSharpFar.",
+      "holdMs": 1800
+    },
+    {
+      "type": "key",
+      "key": "F2",
+      "holdMs": 900
+    },
+    {
+      "type": "expectText",
+      "text": "  /01-Lectures/04-evaluate.py"
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 600
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+Q",
+      "holdMs": 2700
+    },
+    {
+      "type": "expectText",
+      "text": "Quick View"
+    },
+    {
+      "type": "expectText",
+      "text": "# Reviewed in CSharpFar."
+    },
+    {
+      "type": "screenshot",
+      "fileName": "08-quick-view.png"
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+Q",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "01-Incoming"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "README.md"
+    },
+    {
+      "type": "key",
+      "key": "Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "Professor-Workspace.md"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "01-Incoming"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "01-anna-transformer-summary.md"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Insert",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Insert",
+      "holdMs": 1000
+    },
+    {
+      "type": "screenshot",
+      "fileName": "09-selected.png"
+    },
+    {
+      "type": "key",
+      "key": "F5",
+      "holdMs": 2500
+    },
+    {
+      "type": "expectText",
+      "text": "Copy 2 items to:"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "10-copy-dialog.png"
+    },
+    {
+      "type": "key",
+      "key": "Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Space",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Shift+Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+A",
+      "holdMs": 350
+    },
+    {
+      "type": "text",
+      "text": "/02-Assignments/02-Reviewed/{name}-reviewed{ext}",
+      "holdMs": 1500
+    },
+    {
+      "type": "click",
+      "x": 48,
+      "y": 23,
+      "holdMs": 2400
+    },
+    {
+      "type": "expectText",
+      "text": "Destination template preview"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "10b-template-preview.png"
+    },
+    {
+      "type": "key",
+      "key": "Escape",
+      "holdMs": 500
+    },
+    {
+      "type": "expectText",
+      "text": "Copy 2 items to:"
+    },
+    {
+      "type": "click",
+      "x": 38,
+      "y": 23,
+      "holdMs": 1600
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes: 889, files: 3"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "11-copy-result.png"
+    },
+    {
+      "type": "key",
+      "key": "F6",
+      "holdMs": 2400
+    },
+    {
+      "type": "expectText",
+      "text": "Move / Rename to:"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "12-move-dialog.png"
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1700
+    },
+    {
+      "type": "expectText",
+      "text": "files: 4, folders: 0"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "13-move-result.png"
+    },
+    {
+      "type": "key",
+      "key": "Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "F7",
+      "holdMs": 1100
+    },
+    {
+      "type": "screenshot",
+      "fileName": "14-create-folder.png"
+    },
+    {
+      "type": "text",
+      "text": "Final",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1200
+    },
+    {
+      "type": "expectText",
+      "text": "files: 4, folders: 1"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "15-folder-result.png"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 700
+    },
+    {
+      "type": "expectText",
+      "text": "/02-Assignments/02-Reviewed/Final"
+    },
+    {
+      "type": "key",
+      "key": "Shift+F4",
+      "holdMs": 1000
+    },
+    {
+      "type": "screenshot",
+      "fileName": "16-create-file.png"
+    },
+    {
+      "type": "text",
+      "text": "review.md",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1100
+    },
+    {
+      "type": "expectText",
+      "text": "/02-Assignments/02-Reviewed/Final/review.md"
+    },
+    {
+      "type": "text",
+      "text": "Next: archive the completed course materials.",
+      "holdMs": 2400
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "text",
+      "text": "Two submissions copied; one moved.",
+      "holdMs": 2200
+    },
+    {
+      "type": "screenshot",
+      "fileName": "17a-note-editor.png"
+    },
+    {
+      "type": "key",
+      "key": "F2",
+      "holdMs": 1000
+    },
+    {
+      "type": "expectText",
+      "text": "  /02-Assignments/02-Reviewed/Final/review.md"
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "\u2551review.md"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "17-file-result.png"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Shift+F6",
+      "holdMs": 1800
+    },
+    {
+      "type": "expectText",
+      "text": "Rename review.md to:"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "18-rename-dialog.png"
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+A",
+      "holdMs": 350
+    },
+    {
+      "type": "text",
+      "text": "review-notes.md",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1800
+    },
+    {
+      "type": "expectText",
+      "text": "\u2551review-notes.md"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "19-renamed.png"
+    },
+    {
+      "type": "key",
+      "key": "F8",
+      "holdMs": 2100
+    },
+    {
+      "type": "screenshot",
+      "fileName": "20-delete-dialog.png"
+    },
+    {
+      "type": "key",
+      "key": "Escape",
+      "holdMs": 700
+    },
+    {
+      "type": "key",
+      "key": "Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "03-Rubrics"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "Professor-Workspace.md"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "course-pack.zip"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1800
+    },
+    {
+      "type": "expectText",
+      "text": "syllabus.md"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "21-archive.png"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "F3",
+      "holdMs": 2500
+    },
+    {
+      "type": "expectText",
+      "text": "Course pack"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "22-archive-viewer.png"
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "F5",
+      "holdMs": 2000
+    },
+    {
+      "type": "expectText",
+      "text": "Copy syllabus.md to:"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "23-extract-dialog.png"
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 1600
+    },
+    {
+      "type": "expectText",
+      "text": "files: 2, folders: 0"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "24-extract-result.png"
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "course-pack.zip"
+    },
+    {
+      "type": "text",
+      "text": "ports 64341",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 2300
+    },
+    {
+      "type": "expectText",
+      "text": "Processes and Ports"
+    },
+    {
+      "type": "expectText",
+      "text": "dotnet"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "25-processes.png"
+    },
+    {
+      "type": "key",
+      "key": "Escape",
+      "holdMs": 600
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "text",
+      "text": "traffic",
+      "holdMs": 600
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 3200
+    },
+    {
+      "type": "expectText",
+      "text": "Network Traffic"
+    },
+    {
+      "type": "expectText",
+      "text": "Demo sample"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "26-network.png"
+    },
+    {
+      "type": "key",
+      "key": "Escape",
+      "holdMs": 650
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "key",
+      "key": "Tab",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Home",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Down",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "F4",
+      "holdMs": 1300
+    },
+    {
+      "type": "expectText",
+      "text": "Next: archive the completed course materials."
+    },
+    {
+      "type": "key",
+      "key": "Ctrl+End",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 350
+    },
+    {
+      "type": "text",
+      "text": "Done. Every change stays inside the demo workspace.",
+      "holdMs": 3800
+    },
+    {
+      "type": "screenshot",
+      "fileName": "27-conclusion.png"
+    },
+    {
+      "type": "key",
+      "key": "F2",
+      "holdMs": 800
+    },
+    {
+      "type": "expectText",
+      "text": "  /02-Assignments/02-Reviewed/Final/review-notes.md"
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 350
+    },
+    {
+      "type": "expectText",
+      "text": "Bytes:"
+    },
+    {
+      "type": "screenshot",
+      "fileName": "28-finish.png"
+    },
+    {
+      "type": "wait",
+      "durationMs": 1800
+    },
+    {
+      "type": "key",
+      "key": "F10",
+      "holdMs": 1200
+    },
+    {
+      "type": "expectText",
+      "text": "Exit CSharpFar"
+    },
+    {
+      "type": "key",
+      "key": "Left",
+      "holdMs": 350
+    },
+    {
+      "type": "key",
+      "key": "Enter",
+      "holdMs": 300
+    }
   ]
 }
