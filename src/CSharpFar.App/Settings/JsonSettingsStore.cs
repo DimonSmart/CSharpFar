@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CSharpFar.Core.Models;
+using CSharpFar.FileSystem;
 
 namespace CSharpFar.App.Settings;
 
@@ -19,16 +20,26 @@ public sealed class JsonSettingsStore
     };
 
     private readonly string _filePath;
+    private readonly object _saveGate = new();
+    private readonly Action<string, string, bool>? _publish;
+    private string? _persistedJson;
 
     public string ConfigDirectory { get; }
     public AppSettings Settings { get; }
     private readonly Func<AppSettings> _createDefaultSettings;
 
     public JsonSettingsStore(string configDirectory, Func<AppSettings>? createDefaultSettings = null)
+        : this(configDirectory, createDefaultSettings, null)
+    {
+    }
+
+    internal JsonSettingsStore(string configDirectory, Func<AppSettings>? createDefaultSettings,
+        Action<string, string, bool>? publish)
     {
         ConfigDirectory = configDirectory;
-        _filePath = Path.Combine(configDirectory, "settings.json");
+        _filePath = Path.GetFullPath(Path.Combine(configDirectory, "settings.json"));
         _createDefaultSettings = createDefaultSettings ?? (() => new AppSettings());
+        _publish = publish;
         Settings = Load();
     }
 
@@ -106,32 +117,60 @@ public sealed class JsonSettingsStore
 
     public void Save()
     {
-        try
-        {
-            Directory.CreateDirectory(ConfigDirectory);
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(Settings, JsonOptions));
-        }
-        catch { /* best effort — never crash */ }
+        lock (_saveGate)
+            SaveDocument(Settings);
     }
 
-    // ── private ───────────────────────────────────────────────────────────────
+    private void SaveDocument(AppSettings settings)
+    {
+        try
+        {
+            string json = JsonSerializer.Serialize(settings, JsonOptions);
+            using var fileLock = AtomicConfigurationFile.Acquire(_filePath);
+            AtomicConfigurationFile.WriteTextIfUnchanged(_filePath, _persistedJson, json, _publish);
+            _persistedJson = json;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or NotSupportedException or JsonException)
+        {
+            throw new SettingsPersistenceException($"Cannot save settings: {error.Message}", error);
+        }
+    }
 
     private AppSettings Load()
     {
-        if (!File.Exists(_filePath))
+        string? json = AtomicConfigurationFile.ReadTextOrNull(_filePath);
+        if (json is null)
         {
-            var defaults = _createDefaultSettings();
-            WriteFile(defaults);
-            return defaults;
+            // Only the first-run creation needs a lock here. Re-read to avoid
+            // replacing defaults already created by another application instance.
+            try
+            {
+                using var fileLock = AtomicConfigurationFile.Acquire(_filePath);
+                json = AtomicConfigurationFile.ReadTextOrNull(_filePath);
+                if (json is null)
+                {
+                    var defaults = _createDefaultSettings();
+                    string serialized = JsonSerializer.Serialize(defaults, JsonOptions);
+                    AtomicConfigurationFile.WriteTextIfUnchanged(_filePath, null, serialized, _publish);
+                    _persistedJson = serialized;
+                    return defaults;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                System.Security.SecurityException or NotSupportedException or JsonException)
+            {
+                throw new SettingsPersistenceException($"Cannot create settings: {error.Message}", error);
+            }
         }
 
         try
         {
-            string json = File.ReadAllText(_filePath);
             AppSettings settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
                 ?? throw new InvalidDataException("Settings file does not contain a JSON object: " + _filePath);
             settings.Application ??= new AppSettings.ApplicationSettings();
             settings.Shell ??= new AppSettings.ShellSettings();
+            _persistedJson = json;
 
             // Legacy files serialized appendStandard as their default. Its explicit
             // and implicit uses cannot be distinguished; migrate it only once.
@@ -146,7 +185,7 @@ public sealed class JsonSettingsStore
                     if (settings.Shell.MacOsPathMode == "appendStandard")
                         settings.Shell.MacOsPathMode = "auto";
                     settings.Shell.MacOsPathMigrationVersion = 1;
-                    WriteFile(settings);
+                    SaveDocument(settings);
                 }
             }
             return settings;
@@ -156,14 +195,7 @@ public sealed class JsonSettingsStore
             throw new InvalidDataException("Settings file is invalid: " + _filePath, ex);
         }
     }
-
-    private void WriteFile(AppSettings settings)
-    {
-        try
-        {
-            Directory.CreateDirectory(ConfigDirectory);
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(settings, JsonOptions));
-        }
-        catch { /* best effort */ }
-    }
 }
+
+internal sealed class SettingsPersistenceException(string message, Exception inner)
+    : IOException(message, inner);

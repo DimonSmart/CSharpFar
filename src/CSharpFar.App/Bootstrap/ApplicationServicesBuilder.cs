@@ -1,3 +1,4 @@
+using CSharpFar.App.Settings;
 using CSharpFar.App.AutoRefresh;
 using CSharpFar.App.CommandLine;
 using CSharpFar.App.Commands;
@@ -426,6 +427,7 @@ internal static class ApplicationServicesBuilder
             fileUsagePanel,
             modalDialogs, panelNavigation);
         var dialogs = new DialogService(modalDialogs, formFields);
+        Action? reportSettingsSave = SettingsSaveWithNotification(saveSettings, dialogs.Message);
         var searchResults = new PanelSearchResultsService(
             dialogs,
             controller,
@@ -633,7 +635,7 @@ internal static class ApplicationServicesBuilder
                 commandCompletionController,
                 commandHistoryNavigator,
                 topMenu,
-                saveSettings,
+                reportSettingsSave,
                 volumeService,
                 effectiveFileMetadata,
                 fileAttributesDialogFactory ?? (() => new FileAttributesDialog(
@@ -712,7 +714,7 @@ internal static class ApplicationServicesBuilder
                 KeyboardInputRouter = keyboardInputRouter,
                 ApplicationInputDispatcher = applicationInputDispatcher,
                 MouseInputContext = mouseInputContext,
-                SaveSettings = saveSettings,
+                SaveSettings = reportSettingsSave,
                 PluginRuntime = pluginRuntime,
                 PluginUi = pluginUi,
                 StartupPluginErrors = pluginFailures.ToArray(),
@@ -721,5 +723,18 @@ internal static class ApplicationServicesBuilder
 
         return new PreparedApplicationServices(
             pluginRuntime, pluginComposition, pluginFailures, diagnosticLog, Finish, ReleaseFailedPreparation);
+    }
+
+    internal static Action? SettingsSaveWithNotification(Action? save, Action<string, string> showMessage)
+    {
+        if (save is null) return null;
+        return () =>
+        {
+            try { save(); }
+            catch (SettingsPersistenceException error)
+            {
+                showMessage("Settings", "Changes are active in this session but were not saved. " + error.Message);
+            }
+        };
     }
 }
