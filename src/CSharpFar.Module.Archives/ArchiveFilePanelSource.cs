@@ -46,7 +46,8 @@ public sealed class ArchiveFilePanelSource : IAsyncFilePanelSource, IFileOperati
     public int Depth { get; }
     public string Format { get; }
     public PanelSourceId SourceId { get; }
-    public string PhysicalIdentity => _archiveFile;
+    public string PhysicalIdentity => "archive:" +
+        (OperatingSystem.IsWindows() ? _archiveFile.ToUpperInvariant() : _archiveFile);
     public string DisplayName => Format;
     public bool IsTemporary => true;
     public PanelProviderCapabilities Capabilities =>

@@ -33,8 +33,7 @@ public sealed partial class FileOperationService
             var sources = RequireSourceLocations(request);
             var destination = RequireDestinationLocation(request);
             if (sources.Any(location =>
-                location.SourceId != destination.SourceId &&
-                !SamePhysicalContainer(_sources.GetSource(location.SourceId),
+                !ProviderContainerIdentity.CanRenameBetween(_sources.GetSource(location.SourceId),
                     _sources.GetSource(destination.SourceId))))
             {
                 await MoveAcrossProvidersAsync(request, conflictResolver, state, cancellationToken)
@@ -126,8 +125,9 @@ public sealed partial class FileOperationService
                 request.UseDestinationTemplate, cancellationToken, state).ConfigureAwait(false);
             state.SetTotals(CalculateProviderPlanSize(plan), CountProviderPlanItems(plan));
             state.StartProgressTimer();
-            var copiedFiles = new List<string>();
-            var copiedFolders = new List<string>();
+            var receipts = new MoveCopyReceipts();
+            if (request.Options.SymlinkMode == SymlinkCopyMode.CopyTargetContents)
+                EnsureNoFollowedMoveLinks(plan, sources);
 
             if (targetSource is IFileOperationBatchProvider batching)
             {
@@ -138,7 +138,7 @@ public sealed partial class FileOperationService
                         ToPublicPlan(plan, destination.SourceId), async batch =>
                         {
                             await owner.CopyProviderPlanItemsAsync(plan, batch, request.Options, resolver,
-                                state, cancellationToken, copiedFiles, copiedFolders).ConfigureAwait(false);
+                                state, cancellationToken, receipts).ConfigureAwait(false);
                             state.ReportCommitting(destination.SourcePath);
                         }, cancellationToken).ConfigureAwait(false);
                     if (warning is not null) state.AddWarning(destination.SourcePath, warning);
@@ -154,11 +154,11 @@ public sealed partial class FileOperationService
                 // Ordinary local destination has no distributed rollback; do not
                 // delete source until every requested copy attempt completes.
                 await owner.CopyProviderPlanItemsAsync(plan, targetSource, request.Options, resolver,
-                    state, cancellationToken, copiedFiles, copiedFolders).ConfigureAwait(false);
+                    state, cancellationToken, receipts).ConfigureAwait(false);
             }
 
             state.CopiedCount = 0; // These were copies made as part of a move.
-            if (copiedFiles.Count == 0 && copiedFolders.Count == 0)
+            if (!receipts.Any)
                 return;
             if (state.SkippedCount != 0)
                 state.PartiallyMoved = true;
@@ -168,17 +168,16 @@ public sealed partial class FileOperationService
                 if (sourceSource is IFileOperationBatchProvider sourceBatching)
                 {
                     int movedBeforeBatch = state.MovedCount;
-                    var deletePlan = new FileOperationPlan(copiedFiles.Select(path =>
-                    {
-                        var location = new PanelLocation(sourceSource.SourceId, path);
-                        return new FileOperationPlanItem(location, location, false);
-                    }).ToArray());
+                    var deletePlan = new FileOperationPlan(
+                        receipts.Files.Select(receipt => new FileOperationPlanItem(receipt.Source, receipt.Source, false))
+                            .Concat(receipts.Directories.Select(receipt => new FileOperationPlanItem(receipt.Source, receipt.Source, true)))
+                            .ToArray());
                     try
                     {
                         string? warning = await SafeFileWriteService.ExecuteBatchAsync(sourceBatching, deletePlan, async batch =>
                         {
-                            await RemoveCopiedSourcesAsync(batch, copiedFiles, copiedFolders,
-                                state, cancellationToken).ConfigureAwait(false);
+                            await RemoveCopiedSourcesAsync(batch, receipts,
+                                state, cancellationToken, countFiles: true, requireCompleteTree: false).ConfigureAwait(false);
                             state.ReportCommitting(sources[0].SourcePath);
                         }, cancellationToken).ConfigureAwait(false);
                         if (warning is not null) state.AddWarning(sources[0].SourcePath, warning);
@@ -191,8 +190,8 @@ public sealed partial class FileOperationService
                 }
                 else
                 {
-                    await RemoveCopiedSourcesAsync(sourceSource, copiedFiles, copiedFolders,
-                        state, cancellationToken).ConfigureAwait(false);
+                    await RemoveCopiedSourcesAsync(sourceSource, receipts,
+                        state, cancellationToken, countFiles: true, requireCompleteTree: false).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -212,31 +211,31 @@ public sealed partial class FileOperationService
             }
         }
 
-        private static async Task RemoveCopiedSourcesAsync(
-            IFilePanelSource source, IEnumerable<string> copiedFiles,
-            IEnumerable<string> copiedFolders, OperationState state, CancellationToken cancellationToken)
+        private async Task RemoveCopiedSourcesAsync(
+            IFilePanelSource source, MoveCopyReceipts receipts, OperationState state,
+            CancellationToken cancellationToken, bool countFiles, bool requireCompleteTree)
         {
-            foreach (string path in copiedFiles.Distinct(StringComparer.Ordinal))
+            // Check directory versions before our own file removals can change
+            // their timestamps. The final cleanup still verifies identity and
+            // uses a non-recursive removal to protect late arrivals.
+            foreach (var receipt in receipts.Directories)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (await source.AsAsync().GetItemAsync(path, cancellationToken).ConfigureAwait(false) is null)
-                    continue;
-                await source.AsAsync().DeleteAsync(path, recursive: false, cancellationToken).ConfigureAwait(false);
-                state.MovedCount++;
+                if (receipt.LocalIdentity is { } local)
+                    EnsureLocalSourceUnchanged(source, receipt.Source.SourcePath, local, directory: false);
             }
 
-            // Remove directories only when all remaining children were copied.
-            // Skipped files are left in place along with their ancestors.
-            foreach (string path in copiedFolders.Distinct(StringComparer.Ordinal)
-                         .OrderByDescending(path => path.Length))
+            foreach (var receipt in receipts.Files.DistinctBy(receipt => receipt.Source.SourcePath, source.PathComparer))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (await source.AsAsync().GetItemAsync(path, cancellationToken).ConfigureAwait(false) is not { IsDirectory: true })
-                    continue;
-                if (!(await source.AsAsync().EnumerateDirectoryAsync(path, cancellationToken).ConfigureAwait(false))
-                        .Any(item => !item.IsParentDirectory))
-                    await source.AsAsync().DeleteAsync(path, recursive: false, cancellationToken).ConfigureAwait(false);
+                await owner.RemoveCopiedFileAsync(source, receipt, cancellationToken).ConfigureAwait(false);
+                if (countFiles) state.MovedCount++;
             }
+
+            // Only directories from successful copies, bottom-up. Never delete a
+            // directory recursively or infer that new children were transferred.
+            foreach (var receipt in receipts.Directories
+                         .DistinctBy(receipt => receipt.Source.SourcePath, source.PathComparer)
+                         .OrderByDescending(receipt => receipt.Source.SourcePath.Length))
+                await owner.RemoveCopiedDirectoryAsync(source, receipt, requireCompleteTree, cancellationToken).ConfigureAwait(false);
         }
 
         private async Task MoveProviderItemAsync(
@@ -377,12 +376,16 @@ public sealed partial class FileOperationService
             if ((source.Capabilities & required) != required)
                 throw new NotSupportedException("This provider cannot safely merge directories.");
 
+            await EnsureProviderMergeDirectoryAsync(source, sourcePath, cancellationToken).ConfigureAwait(false);
+            await EnsureProviderMergeDirectoryAsync(source, destinationPath, cancellationToken).ConfigureAwait(false);
             FilePanelItem[] children = (await source.AsAsync().EnumerateDirectoryAsync(sourcePath, cancellationToken).ConfigureAwait(false))
                 .Where(item => !item.IsParentDirectory)
                 .ToArray();
 
             foreach (FilePanelItem child in children)
             {
+                await EnsureProviderMergeDirectoryAsync(source, sourcePath, cancellationToken).ConfigureAwait(false);
+                await EnsureProviderMergeDirectoryAsync(source, destinationPath, cancellationToken).ConfigureAwait(false);
                 string childTarget = source.CombinePath(destinationPath, child.Name);
                 await MoveProviderItemAsync(
                         source,
@@ -396,8 +399,17 @@ public sealed partial class FileOperationService
                     .ConfigureAwait(false);
             }
 
+            await EnsureProviderMergeDirectoryAsync(source, sourcePath, cancellationToken).ConfigureAwait(false);
             if (!(await source.AsAsync().EnumerateDirectoryAsync(sourcePath, cancellationToken).ConfigureAwait(false)).Any(item => !item.IsParentDirectory))
                 await source.AsAsync().DeleteAsync(sourcePath, recursive: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task EnsureProviderMergeDirectoryAsync(
+            IFilePanelSource source, string path, CancellationToken cancellationToken)
+        {
+            var item = await source.AsAsync().GetItemAsync(path, cancellationToken).ConfigureAwait(false);
+            if (item is not { IsDirectory: true } || item.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException($"Cannot merge a directory link or changed directory: '{path}'.");
         }
 
         private static async Task RenameWithoutOverwriteAsync(IFilePanelSource source,
@@ -513,7 +525,7 @@ public sealed partial class FileOperationService
             string? rootTarget = null) =>
             owner.CopyProviderAsync(
                 request, conflictResolver, state, cancellationToken,
-                useLocalStrategy: true, rootTarget: rootTarget);
+                useLocalStrategy: true, rootTarget: rootTarget, collectMoveReceipts: true);
 
         public async Task MoveAsync(
             FileOperationRequest request,
@@ -533,7 +545,7 @@ public sealed partial class FileOperationService
                 request.UseDestinationTemplate,
                 cancellationToken);
             bool wholeItemPureRename = IsWholeItemPureRename(plan, request);
-            state.SetTotals(CalculateSourcesSize(RequireLocalSourcePaths(request)), request.Sources.Count);
+            state.SetTotals(CalculateSourcesSize(RequireLocalSourcePaths(request), cancellationToken), request.Sources.Count);
             state.StartProgressTimer();
 
             foreach (var item in plan)
@@ -555,7 +567,7 @@ public sealed partial class FileOperationService
                         cancellationToken,
                         item.TargetPath).ConfigureAwait(false);
 
-                    foreach (string copiedSource in outcome.SuccessfullyCopiedSources)
+                    foreach (var receipt in outcome.Receipts!.Files)
                     {
                         if (cancellationToken.IsCancellationRequested)
                         {
@@ -564,13 +576,14 @@ public sealed partial class FileOperationService
                         }
                         try
                         {
-                            File.Delete(copiedSource);
+                            await owner.RemoveCopiedFileAsync(_sources.GetSource(PanelSourceId.Local), receipt, cancellationToken)
+                                .ConfigureAwait(false);
                             state.MovedCount++;
                         }
                         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                         {
                             state.PartiallyMoved = true;
-                            state.AddError(copiedSource, $"Copy succeeded, but source removal failed: {error.Message}");
+                            state.AddError(receipt.Source.SourcePath, $"Copy succeeded, but source removal failed: {error.Message}");
                         }
                     }
 
@@ -752,7 +765,8 @@ public sealed partial class FileOperationService
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    owner.DeletePath(source, useRecycleBin: false);
+                    await RemoveCopiedSourcesAsync(_sources.GetSource(PanelSourceId.Local), outcome.Receipts!, state,
+                        cancellationToken, countFiles: false, requireCompleteTree: true).ConfigureAwait(false);
                     state.MovedCount++;
                 }
                 catch (Exception error)
@@ -787,10 +801,19 @@ public sealed partial class FileOperationService
             OperationState state,
             CancellationToken cancellationToken)
         {
+            EnsureLocalMergeDirectory(source);
+            EnsureLocalMergeDirectory(destination);
+            IFilePanelSource local = _sources.GetSource(PanelSourceId.Local);
+            string sourceIdentity = FileCopyPlanBuilder.GetDirectoryIdentity(local, source);
+            string targetIdentity = FileCopyPlanBuilder.GetDirectoryIdentity(local, destination);
+            if (PathsEqual(sourceIdentity, targetIdentity) || IsPathInside(targetIdentity, sourceIdentity))
+                throw new IOException("Cannot merge a directory into itself through a filesystem alias.");
             string[] children = Directory.EnumerateFileSystemEntries(source).ToArray();
             foreach (string child in children)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                EnsureLocalMergeDirectory(source);
+                EnsureLocalMergeDirectory(destination);
                 string childTarget = Path.Combine(destination, Path.GetFileName(child));
                 await MoveLocalItemAsync(
                         child,
@@ -803,8 +826,16 @@ public sealed partial class FileOperationService
                     .ConfigureAwait(false);
             }
 
+            EnsureLocalMergeDirectory(source);
             if (!Directory.EnumerateFileSystemEntries(source).Any())
                 Directory.Delete(source, recursive: false);
+        }
+
+        private static void EnsureLocalMergeDirectory(string path)
+        {
+            var attributes = File.GetAttributes(path);
+            if (!attributes.HasFlag(FileAttributes.Directory) || attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException($"Cannot merge a directory link or changed directory: '{path}'.");
         }
 
         private async Task ReplaceLocalAsync(
@@ -932,7 +963,8 @@ public sealed partial class FileOperationService
 
             try
             {
-                owner.DeletePath(source, useRecycleBin: false);
+                await RemoveCopiedSourcesAsync(_sources.GetSource(PanelSourceId.Local), copyOutcome.Receipts!, state,
+                    cancellationToken, countFiles: false, requireCompleteTree: true).ConfigureAwait(false);
             }
             catch (Exception deleteError)
             {
@@ -1094,7 +1126,7 @@ public sealed partial class FileOperationService
             foreach (string source in sources)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (hasMask && !IsSelectedMoveSource(source, options.FileMask!, matcher, groups, cancellationToken))
+                if (hasMask && !IsSelectedMoveSource(source, options.FileMask!, options.SymlinkMode, matcher, groups, cancellationToken))
                     continue;
 
                 string target = template is not null
@@ -1127,42 +1159,49 @@ public sealed partial class FileOperationService
         private static bool IsSelectedMoveSource(
             string source,
             string fileMask,
+            SymlinkCopyMode symlinkMode,
             FarMaskMatcher matcher,
             IReadOnlyDictionary<string, MaskGroup> groups,
             CancellationToken cancellationToken)
         {
-            if (File.Exists(source))
-                return matcher.IsMatch(fileMask, Path.GetFileName(source), groups);
-
-            return Directory.Exists(source) && DirectoryContainsMatchingFile(source, fileMask, matcher, groups, cancellationToken);
-        }
-
-        private static bool DirectoryContainsMatchingFile(
-            string directory,
-            string fileMask,
-            FarMaskMatcher matcher,
-            IReadOnlyDictionary<string, MaskGroup> groups,
-            CancellationToken cancellationToken)
-        {
-            foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+            foreach (var path in EnumerateMoveLeaves(source, cancellationToken))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (matcher.IsMatch(fileMask, Path.GetFileName(file), groups))
+                if (symlinkMode == SymlinkCopyMode.CopyTargetContents &&
+                    File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException($"Move cannot follow a symbolic link: '{path}'. Use CopyLink or Copy.");
+                if (matcher.IsMatch(fileMask, Path.GetFileName(path), groups))
                     return true;
             }
-
             return false;
         }
 
-        private static long CalculateSourcesSize(IReadOnlyList<string> sources) =>
-            sources.Sum(CalculateSourceSize);
+        // A direct directory move transfers links, not their target trees.
+        // Its progress and mask preflight must not follow links either.
+        private static IEnumerable<string> EnumerateMoveLeaves(string path, CancellationToken cancellationToken)
+        {
+            if (!SafeLocalFilePublisher.PathExists(path))
+                yield break;
+            var pending = new Stack<string>();
+            pending.Push(path);
+            while (pending.Count != 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string current = pending.Pop();
+                var attributes = File.GetAttributes(current);
+                if (!attributes.HasFlag(FileAttributes.Directory) || attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    yield return current;
+                    continue;
+                }
+                foreach (string child in Directory.EnumerateFileSystemEntries(current))
+                    pending.Push(child);
+            }
+        }
 
-        private static long CalculateSourceSize(string source) =>
-            File.Exists(source)
-                ? GetFileSize(source)
-                : Directory.Exists(source)
-                    ? Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Sum(GetFileSize)
-                    : 0;
+        private static long CalculateSourcesSize(IReadOnlyList<string> sources, CancellationToken cancellationToken) =>
+            sources.SelectMany(source => EnumerateMoveLeaves(source, cancellationToken))
+                .Where(path => !File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                .Sum(GetFileSize);
 
         private static void ValidateMoveConflictDecision(ConflictDecisionMode mode)
         {

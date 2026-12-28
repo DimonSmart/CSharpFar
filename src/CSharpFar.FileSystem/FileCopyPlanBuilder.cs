@@ -70,7 +70,7 @@ internal sealed class FileCopyPlanBuilder(
 
             if (!hasMask)
             {
-                if (location.SourceId == destination.SourceId)
+                if (ProviderContainerIdentity.Same(source, destinationSource))
                     ValidateCopyTarget(source, normalizedSourcePath, targetPath, item.IsDirectory);
                 plan.Add(new ProviderOperationPlanItem(location, source, normalizedSourcePath, item, targetPath, destination.SourceId));
                 continue;
@@ -81,7 +81,7 @@ internal sealed class FileCopyPlanBuilder(
                 destinationSource,
                 validateTarget: path =>
                 {
-                    if (location.SourceId == destination.SourceId)
+                    if (ProviderContainerIdentity.Same(source, destinationSource))
                         ValidateCopyTarget(source, normalizedSourcePath, path, item.IsDirectory);
                 },
                 cancellationToken).ConfigureAwait(false);
@@ -300,7 +300,7 @@ internal sealed class FileCopyPlanBuilder(
             throw new IOException($"Cannot resolve symbolic link target: '{path}'.");
     }
 
-    private static string GetDirectoryIdentity(IFilePanelSource source, string path)
+    internal static string GetDirectoryIdentity(IFilePanelSource source, string path)
     {
         if (source.SourceId != PanelSourceId.Local)
             return source.NormalizePath(path);
