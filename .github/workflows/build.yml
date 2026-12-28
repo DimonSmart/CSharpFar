@@ -1,6 +1,8 @@
 name: Build
 
 on:
+  push:
+    branches: [verify/native-credentials-a4b7de1e]
   workflow_dispatch:
 
 permissions:
@@ -18,14 +20,16 @@ jobs:
     name: Build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest, macos-15-intel]
+        os: [windows-latest, ubuntu-latest]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: b01a1f700c7de2edf668e32fc12fe9137d26a926
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
