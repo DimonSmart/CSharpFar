@@ -548,7 +548,8 @@ public sealed class PanelController
 
     public void ToggleSelectAll(
         FilePanelState state,
-        AppSettings.PanelOptionsSettings? options = null)
+        AppSettings.PanelOptionsSettings? options = null,
+        int visibleRows = 0)
     {
         options ??= new AppSettings.PanelOptionsSettings();
         var selectable = state.Items.Where(i => CanSelect(i, options)).ToList();
@@ -563,11 +564,13 @@ public sealed class PanelController
             }
 
         RefreshSelectedSummary(state);
+        MoveParentCursorAfterBulkSelection(state, visibleRows);
     }
 
     public void InvertSelection(
         FilePanelState state,
-        AppSettings.PanelOptionsSettings? options = null)
+        AppSettings.PanelOptionsSettings? options = null,
+        int visibleRows = 0)
     {
         options ??= new AppSettings.PanelOptionsSettings();
         foreach (var item in state.Items.Where(i => CanSelect(i, options)))
@@ -577,6 +580,19 @@ public sealed class PanelController
         }
 
         RefreshSelectedSummary(state);
+        MoveParentCursorAfterBulkSelection(state, visibleRows);
+    }
+
+    private void MoveParentCursorAfterBulkSelection(FilePanelState state, int visibleRows)
+    {
+        if (state.SelectedLocations.Count == 0 || CurrentItem(state)?.IsParentDirectory != true)
+            return;
+
+        // A bulk selection must not visually highlight the parent navigation row.
+        // Leave an ordinary, full-width cursor on the first real row instead.
+        int firstItemIndex = state.Items.FindIndex(item => !item.IsParentDirectory);
+        if (firstItemIndex >= 0)
+            SetCursorTo(state, firstItemIndex, visibleRows);
     }
 
     public void SetSortMode(

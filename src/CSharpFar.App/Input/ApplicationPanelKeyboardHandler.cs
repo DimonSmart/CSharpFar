@@ -31,10 +31,10 @@ internal sealed class ApplicationPanelKeyboardHandler
             switch (key.Key)
             {
                 case ConsoleKey.Multiply:
-                    _context.PanelController.InvertSelection(state, _context.PanelOptions());
+                    _context.PanelController.InvertSelection(state, _context.PanelOptions(), visibleRows);
                     return ApplicationInputHandlingResult.FromHandled(true);
                 case ConsoleKey.D8 when (key.Modifiers & ConsoleModifiers.Shift) != 0:
-                    _context.PanelController.InvertSelection(state, _context.PanelOptions());
+                    _context.PanelController.InvertSelection(state, _context.PanelOptions(), visibleRows);
                     return ApplicationInputHandlingResult.FromHandled(true);
             }
         }

@@ -210,8 +210,7 @@ public sealed class BriefTwoColumnsPanelRenderer
             ? Fit(item.Name, width)
             : PadToCells(_renderHoverMarquee(hover), width);
         CellStyle nameStyle = ApplyHighlight(style, item, rowState);
-        PanelRenderer.WriteNameCell(_screen, x, y, name, nameStyle, dirStyle,
-            isCursor && item.IsParentDirectory);
+        _screen.Write(x, y, name, nameStyle);
     }
 
     private static void AddHit(

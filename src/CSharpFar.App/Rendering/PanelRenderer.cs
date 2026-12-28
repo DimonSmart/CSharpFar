@@ -157,10 +157,9 @@ internal sealed class PanelRenderer
 
             CellStyle nameStyle = ApplyHighlight(style, item, rowState);
 
-            bool compactParentCursor = isCursor && item.IsParentDirectory;
-            WriteNameCell(_screen, bounds.X + 1, y, namePart, nameStyle, dirStyle, compactParentCursor);
+            _screen.Write(bounds.X + 1, y, namePart, nameStyle);
             if (sizePart.Length > 0)
-                _screen.Write(bounds.X + 1 + nameCol, y, sizePart, compactParentCursor ? dirStyle : style);
+                _screen.Write(bounds.X + 1 + nameCol, y, sizePart, style);
         }
 
         ApplicationScrollBarFrame? scrollBar = null;
@@ -217,26 +216,6 @@ internal sealed class PanelRenderer
         int fg = result.ColorOverride.Foreground ?? (int)baseStyle.Foreground;
         int bg = result.ColorOverride.Background ?? (int)baseStyle.Background;
         return new CellStyle((ConsoleColor)fg, (ConsoleColor)bg);
-    }
-
-    internal static void WriteNameCell(
-        IUiCanvas screen, int x, int y, string name, CellStyle nameStyle,
-        CellStyle directoryStyle, bool compactParentCursor)
-    {
-        if (!compactParentCursor)
-        {
-            screen.Write(x, y, name, nameStyle);
-            return;
-        }
-
-        // ".." is navigation, not a selectable file-system object. Keep its
-        // cursor visible on the label, but never color the row's blank padding
-        // like the selected items around it (cursor and selection may share colors).
-        int labelLength = name.AsSpan().TrimEnd().Length;
-        if (labelLength > 0)
-            screen.Write(x, y, name.AsSpan(0, labelLength), nameStyle);
-        if (labelLength < name.Length)
-            screen.Write(x + labelLength, y, name.AsSpan(labelLength), directoryStyle);
     }
 
     private static string FormatName(FilePanelItem item, int nameWidth)
