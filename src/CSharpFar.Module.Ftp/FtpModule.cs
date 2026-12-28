@@ -77,6 +77,17 @@ public sealed class FtpModule : ICSharpFarPlugin
 
     private ModuleActionResult OpenConnectionManager(PanelSide side)
     {
+        try { return OpenConnectionManagerCore(side); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Credential-vault or metadata failures must be visible to the
+            // user rather than silently reading or persisting a plaintext secret.
+            return ModuleActionResult.Failed(error.Message);
+        }
+    }
+
+    private ModuleActionResult OpenConnectionManagerCore(PanelSide side)
+    {
         if (!EnsureStorage(out string? storageError))
             return ModuleActionResult.Failed(storageError);
 
@@ -279,10 +290,11 @@ public sealed class FtpModule : ICSharpFarPlugin
             .Load()
             .Where(item => !string.Equals(item.Id, connection.Id, StringComparison.Ordinal))
             .ToList();
-        ConnectionStore.Save(connections);
-
+        // If the vault cannot delete the secret, keep the connection record
+        // so the user can retry rather than orphaning a saved credential.
         if (connection.CredentialId is not null)
             CredentialStore.DeletePassword(connection.CredentialId);
+        ConnectionStore.Save(connections);
     }
 
     private bool EnsureStorage(out string error)

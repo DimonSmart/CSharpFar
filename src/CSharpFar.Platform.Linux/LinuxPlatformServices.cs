@@ -65,7 +65,7 @@ public sealed class LinuxPlatformServices : IPlatformServices
             consoleDriver,
             new ShellService(new UnixShellCommandLineBuilder(shellSettings.Executable, shellSettings.ArgumentsFormat), ShellComposition.CreateRegistry()),
             new UnixShellFileLauncher(new UnixExecutableFileDetector(), new UnixAssociationLauncher(new UnixEnvironment())),
-            new FileCredentialStore(configDirectory),
+            new LinuxSecretServiceCredentialStore(configDirectory),
             new LinuxVolumeService(),
             new VolumeInfoService(),
             new FileSystemLocationService(),

@@ -337,3 +337,24 @@ Run the macOS host:
 ```bash
 dotnet run --project src/CSharpFar.Host.MacOs/CSharpFar.Host.MacOs.csproj
 ```
+
+
+## Saved passwords
+
+CSharpFar uses the operating system's credential storage for saved FTP/FTPS,
+SFTP and plugin passwords. Windows uses current-user DPAPI; macOS uses the
+login Keychain; Linux requires libsecret and a running desktop Secret Service
+(such as GNOME Keyring or a compatible KWallet service) with its default
+collection available and unlocked. On Debian/Ubuntu install `libsecret-1-0`
+and a suitable Secret Service implementation if your desktop does not already
+provide them. These dependencies are optional for file management and
+temporary connections without saved passwords.
+
+On Unix the old `credentials/*.txt` files are migrated individually when
+accessed. A file is removed only after the same password is saved and read
+back from the vault. If the Keychain/keyring is locked, unavailable or denies
+access, CSharpFar reports the error and retains the legacy file; it will not
+read that file as a fallback. Unlock the vault and retry, or use a temporary
+connection. New plaintext credential files are no longer created.
+If old passwords were exposed in backups or other copies, rotate them; migration
+does not securely erase historical snapshots.

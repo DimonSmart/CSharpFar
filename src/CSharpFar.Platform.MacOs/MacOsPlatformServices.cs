@@ -69,7 +69,7 @@ public sealed class MacOsPlatformServices : IPlatformServices
                 new UnixShellCommandLineBuilder(shellSettings.Executable, shellSettings.ArgumentsFormat, pathProvider.GetPath),
                 ShellComposition.CreateRegistry(pathProvider.GetPath)),
             new UnixShellFileLauncher(new UnixExecutableFileDetector(), new MacOsAssociationLauncher(), pathProvider.GetPath),
-            new FileCredentialStore(configDirectory),
+            new MacOsKeychainCredentialStore(configDirectory),
             volumes,
             new VolumeInfoService(),
             new FileSystemLocationService(),
