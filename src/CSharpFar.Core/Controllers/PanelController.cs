@@ -548,8 +548,13 @@ public sealed class PanelController
 
     public void ToggleSelectAll(
         FilePanelState state,
-        AppSettings.PanelOptionsSettings? options = null,
-        int visibleRows = 0)
+        AppSettings.PanelOptionsSettings? options = null) =>
+        ToggleSelectAll(state, options, visibleRows: 0);
+
+    public void ToggleSelectAll(
+        FilePanelState state,
+        AppSettings.PanelOptionsSettings? options,
+        int visibleRows)
     {
         options ??= new AppSettings.PanelOptionsSettings();
         var selectable = state.Items.Where(i => CanSelect(i, options)).ToList();
@@ -569,8 +574,13 @@ public sealed class PanelController
 
     public void InvertSelection(
         FilePanelState state,
-        AppSettings.PanelOptionsSettings? options = null,
-        int visibleRows = 0)
+        AppSettings.PanelOptionsSettings? options = null) =>
+        InvertSelection(state, options, visibleRows: 0);
+
+    public void InvertSelection(
+        FilePanelState state,
+        AppSettings.PanelOptionsSettings? options,
+        int visibleRows)
     {
         options ??= new AppSettings.PanelOptionsSettings();
         foreach (var item in state.Items.Where(i => CanSelect(i, options)))
