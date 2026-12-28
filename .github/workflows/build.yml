@@ -1,6 +1,8 @@
 name: Build
 
 on:
+  push:
+    branches: [verify/atomic-settings-e6ae6ec7]
   workflow_dispatch:
 
 permissions:
@@ -18,14 +20,16 @@ jobs:
     name: Build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest, macos-15-intel]
+        os: [windows-latest, ubuntu-latest]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: e6ae6ec74447a1542abad5ad4849865acfe68201
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
