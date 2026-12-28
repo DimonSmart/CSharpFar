@@ -160,6 +160,13 @@ public sealed partial class ApplicationUiSurfaceTests
         state.CursorIndex = 0;
         services.Composition.Render();
 
+        ConsoleColor Foreground(int index)
+        {
+            Rect bounds = services.ApplicationSurface.CommittedFrame.LeftPanel!.VisibleItems
+                .Single(hit => hit.ItemIndex == index).Bounds;
+            return services.Driver.GetCell(bounds.X, bounds.Y).Foreground;
+        }
+
         ConsoleColor Background(int index, int cell)
         {
             Rect bounds = services.ApplicationSurface.CommittedFrame.LeftPanel!.VisibleItems
@@ -186,7 +193,10 @@ public sealed partial class ApplicationUiSurfaceTests
             Assert.Equal(palette.PanelBackground, Background(0, 0));
             Assert.Equal(palette.PanelBackground, Background(0, -1));
             Assert.Equal(palette.CursorActiveBg, Background(1, -1));
-            Assert.Equal(toggle == 0 ? palette.PanelSelectedBg : palette.PanelBackground, Background(2, -1));
+            Assert.Equal(palette.PanelBackground, Background(2, 0));
+            Assert.Equal(palette.PanelBackground, Background(2, -1));
+            Assert.Equal(toggle == 0 ? palette.PanelSelectedFg : palette.CursorActiveFg, Foreground(1));
+            Assert.Equal(toggle == 0 ? palette.PanelSelectedFg : palette.NormalFileFg, Foreground(2));
         }
 
         // Returning to the parent restores the normal full-width navigation cursor.
