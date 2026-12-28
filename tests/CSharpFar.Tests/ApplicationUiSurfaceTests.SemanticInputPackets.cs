@@ -129,6 +129,58 @@ public sealed partial class ApplicationUiSurfaceTests
     };
 
     [Theory]
+    [InlineData(PanelViewMode.Full, "Default")]
+    [InlineData(PanelViewMode.Full, "FarClassic")]
+    [InlineData(PanelViewMode.BriefTwoColumns, "Default")]
+    [InlineData(PanelViewMode.BriefTwoColumns, "FarClassic")]
+    public void CtrlMultiply_ParentCursorDoesNotLookSelected(PanelViewMode mode, string paletteName)
+    {
+        var services = Services();
+        var palette = CSharpFarPaletteRegistry.Resolve(paletteName);
+        services.Session.App.Palette = palette;
+        services.Session.Panels.LeftViewMode = mode;
+        FilePanelState state = services.Session.Panels.Left;
+        string root = OperatingSystem.IsWindows() ? @"C:\" : "/";
+        string file = OperatingSystem.IsWindows() ? @"C:\Root\file.txt" : "/Root/file.txt";
+        state.Items.Clear();
+        state.Items.Add(new FilePanelItem
+        {
+            Name = "..",
+            FullPath = root,
+            IsParentDirectory = true,
+            IsDirectory = true,
+            Attributes = FileAttributes.Directory,
+        });
+        state.Items.Add(new FilePanelItem { Name = "file.txt", FullPath = file, IsDirectory = false });
+        state.CursorIndex = 0;
+        services.Composition.Render();
+
+        for (int invert = 0; invert < 2; invert++)
+        {
+            Assert.True(services.Composition.DispatchInput(
+                Key(ConsoleKey.Multiply, '*', control: true)).Handled);
+            Assert.True(services.ApplicationSurface.TryTakeInput(out var packet));
+            Assert.True(services.Inner.ApplicationInputDispatcher.Handle(packet).ShouldRender);
+            services.Composition.Render();
+
+            Assert.Equal(0, state.CursorIndex);
+            Assert.DoesNotContain(state.Items[0].Location, state.SelectedLocations);
+            Assert.Equal(invert == 0 ? 1 : 0, state.SelectedLocations.Count);
+            var hits = services.ApplicationSurface.CommittedFrame.LeftPanel!.VisibleItems;
+            Rect parent = hits.Single(hit => hit.ItemIndex == 0).Bounds;
+            Rect regular = hits.Single(hit => hit.ItemIndex == 1).Bounds;
+            Assert.Equal('.', services.Driver.GetCell(parent.X, parent.Y).Character);
+            Assert.Equal(palette.CursorActiveBg, services.Driver.GetCell(parent.X, parent.Y).Background);
+            // The navigation cursor remains visible on "..", but blank cells are
+            // not painted with the same full-row background as selected files.
+            for (int x = parent.X + 2; x < parent.Right; x++)
+                Assert.Equal(palette.PanelBackground, services.Driver.GetCell(x, parent.Y).Background);
+            Assert.Equal(invert == 0 ? palette.PanelSelectedBg : palette.PanelBackground,
+                services.Driver.GetCell(regular.Right - 1, regular.Y).Background);
+        }
+    }
+
+    [Theory]
     [InlineData(PanelViewMode.Full)]
     [InlineData(PanelViewMode.BriefTwoColumns)]
     public void ShiftClick_ProductionPointerRouteSelectsLogicalRange(PanelViewMode mode)
