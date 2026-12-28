@@ -1,7 +1,8 @@
 name: Build
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [verify/marked-file-foreground]
 
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest, macos-15-intel]
+        os: [windows-latest, ubuntu-latest]
 
     steps:
       - name: Checkout
