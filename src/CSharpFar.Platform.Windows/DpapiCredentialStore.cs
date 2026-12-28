@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using CSharpFar.Core.Abstractions;
+using CSharpFar.FileSystem;
 
 namespace CSharpFar.Platform.Windows;
 
@@ -25,19 +26,22 @@ public sealed class DpapiCredentialStore : ICredentialStore
 
         byte[] plain = Encoding.UTF8.GetBytes(password);
         byte[] encrypted = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(CredentialPath(credentialId), encrypted);
+        string path = CredentialPath(credentialId);
+        using var fileLock = AtomicConfigurationFile.Acquire(path);
+        AtomicConfigurationFile.WriteBytes(path, encrypted);
     }
 
     public string? TryReadPassword(string credentialId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(credentialId);
         string path = CredentialPath(credentialId);
-        if (!File.Exists(path))
-            return null;
+        byte[] encrypted;
+        try { encrypted = File.ReadAllBytes(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("DPAPI credential storage is only supported on Windows.");
 
-        byte[] encrypted = File.ReadAllBytes(path);
         byte[] plain = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser);
         return Encoding.UTF8.GetString(plain);
     }
@@ -46,8 +50,8 @@ public sealed class DpapiCredentialStore : ICredentialStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(credentialId);
         string path = CredentialPath(credentialId);
-        if (File.Exists(path))
-            File.Delete(path);
+        using var fileLock = AtomicConfigurationFile.Acquire(path);
+        File.Delete(path);
     }
 
     private string CredentialPath(string credentialId)

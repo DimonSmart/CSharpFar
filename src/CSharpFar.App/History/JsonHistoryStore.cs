@@ -1,3 +1,4 @@
+using CSharpFar.FileSystem;
 using System.Text.Json;
 using CSharpFar.Core.Abstractions;
 using CSharpFar.Core.Models;
@@ -114,18 +115,18 @@ public sealed class JsonHistoryStore : IHistoryStore
         {
             try
             {
-                using var fileLock = AtomicHistoryFile.Acquire(_filePath);
+                using var fileLock = AtomicConfigurationFile.Acquire(_filePath);
                 HistoryData current = ReadDocument();
                 bool changed = change(current);
                 if (changed)
-                    AtomicHistoryFile.Write(_filePath, JsonSerializer.Serialize(current, JsonOptions));
+                    AtomicConfigurationFile.WriteText(_filePath, JsonSerializer.Serialize(current, JsonOptions));
                 _snapshot = current;
                 return changed;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                 InvalidDataException or JsonException or NotSupportedException)
             {
-                AtomicHistoryFile.Report("history.json", operation, ex);
+                HistoryPersistenceDiagnostics.Report("history.json", operation, ex);
                 return false;
             }
         }
@@ -140,7 +141,7 @@ public sealed class JsonHistoryStore : IHistoryStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             InvalidDataException or JsonException or NotSupportedException)
         {
-            AtomicHistoryFile.Report("history.json", "read", ex);
+            HistoryPersistenceDiagnostics.Report("history.json", "read", ex);
         }
     }
 

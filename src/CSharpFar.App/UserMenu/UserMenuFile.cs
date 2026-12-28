@@ -2,6 +2,7 @@ using System.Security;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CSharpFar.Core.Models;
+using CSharpFar.FileSystem;
 
 namespace CSharpFar.App.UserMenu;
 
@@ -50,22 +51,8 @@ internal static class UserMenuFile
         if (error is not null)
             throw new InvalidDataException("Invalid user menu '" + path + "': " + error);
 
-        string directory = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(directory);
-        string temporaryPath = Path.Combine(
-            directory, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-        try
-        {
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(items, JsonOptions));
-            File.Move(temporaryPath, path, overwrite: true);
-        }
-        catch
-        {
-            try { File.Delete(temporaryPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            throw;
-        }
+        using var fileLock = AtomicConfigurationFile.Acquire(path);
+        AtomicConfigurationFile.WriteText(path, JsonSerializer.Serialize(items, JsonOptions));
     }
 
     private static JsonSerializerOptions CreateOptions()

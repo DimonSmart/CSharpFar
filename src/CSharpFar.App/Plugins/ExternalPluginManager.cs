@@ -1,3 +1,4 @@
+using CSharpFar.FileSystem;
 using System.Reflection;
 using System.Text.Json;
 using CSharpFar.App.Diagnostics;
@@ -236,28 +237,20 @@ internal sealed class ExternalPluginManager
             return false;
         }
 
-        string temporary = _statePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(_configDirectory);
+            using var fileLock = AtomicConfigurationFile.Acquire(_statePath);
             string content = JsonSerializer.Serialize(new
             {
                 enabled,
                 disabled = updated.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray()
             }, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(temporary, content);
-            File.Move(temporary, _statePath, overwrite: true);
+            AtomicConfigurationFile.WriteText(_statePath, content);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             error = Clean(exception.Message);
             return false;
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
 
         error = null;

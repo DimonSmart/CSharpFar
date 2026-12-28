@@ -115,7 +115,13 @@ public static class ApplicationBootstrap
                     application.Session.Panels.Left,
                     application.Session.Panels.Right))
             {
-                settingsStore.Save();
+                try { settingsStore.Save(); }
+                catch (SettingsPersistenceException error)
+                {
+                    // The UI has exited; report persistence failure on the
+                    // terminal instead of swallowing it or producing a crash.
+                    global::System.Console.Error.WriteLine(error.Message);
+                }
             }
         }
         finally

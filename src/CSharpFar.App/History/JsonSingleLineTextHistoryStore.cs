@@ -1,3 +1,4 @@
+using CSharpFar.FileSystem;
 using System.Text.Json;
 using CSharpFar.Ui;
 
@@ -51,7 +52,7 @@ public sealed class JsonSingleLineTextHistoryStore : ISingleLineTextHistoryStore
         {
             try
             {
-                using var fileLock = AtomicHistoryFile.Acquire(_filePath);
+                using var fileLock = AtomicConfigurationFile.Acquire(_filePath);
                 var fields = ReadDocument();
                 if (!fields.TryGetValue(fieldKey, out var values))
                     fields[fieldKey] = values = [];
@@ -66,7 +67,7 @@ public sealed class JsonSingleLineTextHistoryStore : ISingleLineTextHistoryStore
                 }
 
                 if (!previous.SequenceEqual(values, StringComparer.Ordinal))
-                    AtomicHistoryFile.Write(_filePath,
+                    AtomicConfigurationFile.WriteText(_filePath,
                         JsonSerializer.Serialize(new Document { Version = Version, Fields = fields }, JsonOptions),
                         _moveFile);
 
@@ -144,7 +145,7 @@ public sealed class JsonSingleLineTextHistoryStore : ISingleLineTextHistoryStore
 
     private void ReportFailure(TextHistoryPersistenceOperation operation, Exception exception)
     {
-        AtomicHistoryFile.Report("field-history.json", operation.ToString(), exception);
+        HistoryPersistenceDiagnostics.Report("field-history.json", operation.ToString(), exception);
         try
         {
             _diagnostics.ReportPersistenceFailure(operation,
