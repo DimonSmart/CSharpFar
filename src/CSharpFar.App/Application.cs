@@ -413,7 +413,7 @@ public sealed class Application
         _commandRegistry.Execute(commandId, args).ShouldRender;
 
     private void ToggleSelectAllPanelItems(PanelSide side) =>
-        _ctrl.ToggleSelectAll(GetPanelState(side), PanelOptions);
+        _ctrl.ToggleSelectAll(GetPanelState(side), PanelOptions, VisibleRows(side));
 
     private void OnCommandLineTextEdited()
     {

@@ -129,11 +129,14 @@ public sealed partial class ApplicationUiSurfaceTests
     };
 
     [Theory]
-    [InlineData(PanelViewMode.Full, "Default")]
-    [InlineData(PanelViewMode.Full, "FarClassic")]
-    [InlineData(PanelViewMode.BriefTwoColumns, "Default")]
-    [InlineData(PanelViewMode.BriefTwoColumns, "FarClassic")]
-    public void CtrlMultiply_ParentCursorDoesNotLookSelected(PanelViewMode mode, string paletteName)
+    [InlineData(PanelViewMode.Full, "Default", false)]
+    [InlineData(PanelViewMode.Full, "FarClassic", false)]
+    [InlineData(PanelViewMode.BriefTwoColumns, "Default", false)]
+    [InlineData(PanelViewMode.BriefTwoColumns, "FarClassic", false)]
+    [InlineData(PanelViewMode.Full, "Default", true)]
+    [InlineData(PanelViewMode.BriefTwoColumns, "FarClassic", true)]
+    public void BulkSelection_ParentCursorIsWideWhenFocusedAndParentIsNeverHighlightedBySelection(
+        PanelViewMode mode, string paletteName, bool selectAll)
     {
         var services = Services();
         var palette = CSharpFarPaletteRegistry.Resolve(paletteName);
@@ -142,6 +145,7 @@ public sealed partial class ApplicationUiSurfaceTests
         FilePanelState state = services.Session.Panels.Left;
         string root = OperatingSystem.IsWindows() ? @"C:\" : "/";
         string file = OperatingSystem.IsWindows() ? @"C:\Root\file.txt" : "/Root/file.txt";
+        string other = OperatingSystem.IsWindows() ? @"C:\Root\other.txt" : "/Root/other.txt";
         state.Items.Clear();
         state.Items.Add(new FilePanelItem
         {
@@ -152,32 +156,46 @@ public sealed partial class ApplicationUiSurfaceTests
             Attributes = FileAttributes.Directory,
         });
         state.Items.Add(new FilePanelItem { Name = "file.txt", FullPath = file, IsDirectory = false });
+        state.Items.Add(new FilePanelItem { Name = "other.txt", FullPath = other, IsDirectory = false });
         state.CursorIndex = 0;
         services.Composition.Render();
 
-        for (int invert = 0; invert < 2; invert++)
+        ConsoleColor Background(int index, int cell)
         {
-            Assert.True(services.Composition.DispatchInput(
-                Key(ConsoleKey.Multiply, '*', control: true)).Handled);
+            Rect bounds = services.ApplicationSurface.CommittedFrame.LeftPanel!.VisibleItems
+                .Single(hit => hit.ItemIndex == index).Bounds;
+            return services.Driver.GetCell(cell < 0 ? bounds.Right - 1 : bounds.X + cell, bounds.Y).Background;
+        }
+
+        // Ordinary navigation highlights the entire parent item, including padding.
+        Assert.Equal(palette.CursorActiveBg, Background(0, 0));
+        Assert.Equal(palette.CursorActiveBg, Background(0, -1));
+        Assert.Empty(state.SelectedLocations);
+
+        var key = selectAll ? Key(ConsoleKey.A, 'a', control: true) : Key(ConsoleKey.Multiply, '*', control: true);
+        for (int toggle = 0; toggle < 2; toggle++)
+        {
+            Assert.True(services.Composition.DispatchInput(key).Handled);
             Assert.True(services.ApplicationSurface.TryTakeInput(out var packet));
             Assert.True(services.Inner.ApplicationInputDispatcher.Handle(packet).ShouldRender);
             services.Composition.Render();
 
-            Assert.Equal(0, state.CursorIndex);
+            Assert.Equal(1, state.CursorIndex);
             Assert.DoesNotContain(state.Items[0].Location, state.SelectedLocations);
-            Assert.Equal(invert == 0 ? 1 : 0, state.SelectedLocations.Count);
-            var hits = services.ApplicationSurface.CommittedFrame.LeftPanel!.VisibleItems;
-            Rect parent = hits.Single(hit => hit.ItemIndex == 0).Bounds;
-            Rect regular = hits.Single(hit => hit.ItemIndex == 1).Bounds;
-            Assert.Equal('.', services.Driver.GetCell(parent.X, parent.Y).Character);
-            Assert.Equal(palette.CursorActiveBg, services.Driver.GetCell(parent.X, parent.Y).Background);
-            // The navigation cursor remains visible on "..", but blank cells are
-            // not painted with the same full-row background as selected files.
-            for (int x = parent.X + 2; x < parent.Right; x++)
-                Assert.Equal(palette.PanelBackground, services.Driver.GetCell(x, parent.Y).Background);
-            Assert.Equal(invert == 0 ? palette.PanelSelectedBg : palette.PanelBackground,
-                services.Driver.GetCell(regular.Right - 1, regular.Y).Background);
+            Assert.Equal(toggle == 0 ? 2 : 0, state.SelectedLocations.Count);
+            Assert.Equal(palette.PanelBackground, Background(0, 0));
+            Assert.Equal(palette.PanelBackground, Background(0, -1));
+            Assert.Equal(palette.CursorActiveBg, Background(1, -1));
+            Assert.Equal(toggle == 0 ? palette.PanelSelectedBg : palette.PanelBackground, Background(2, -1));
         }
+
+        // Returning to the parent restores the normal full-width navigation cursor.
+        Assert.True(services.Composition.DispatchInput(Key(ConsoleKey.Home)).Handled);
+        Assert.True(services.ApplicationSurface.TryTakeInput(out var homePacket));
+        Assert.True(services.Inner.ApplicationInputDispatcher.Handle(homePacket).ShouldRender);
+        services.Composition.Render();
+        Assert.Equal(0, state.CursorIndex);
+        Assert.Equal(palette.CursorActiveBg, Background(0, -1));
     }
 
     [Theory]
