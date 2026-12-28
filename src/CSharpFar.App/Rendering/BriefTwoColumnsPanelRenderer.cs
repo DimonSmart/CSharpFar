@@ -64,7 +64,7 @@ public sealed class BriefTwoColumnsPanelRenderer
         var cursor = new CellStyle(p.CursorActiveFg, p.CursorActiveBg);
         var fileStyle = fill;
         var dirStyle = new CellStyle(p.DirectoryFg, p.PanelBackground);
-        var selStyle = new CellStyle(p.PanelSelectedFg, p.PanelSelectedBg);
+        var selStyle = new CellStyle(p.PanelSelectedFg, p.PanelBackground);
 
         _screen.FillRegion(bounds, fill);
         _screen.DrawDoubleBox(bounds, border);
@@ -191,7 +191,7 @@ public sealed class BriefTwoColumnsPanelRenderer
         bool isCursor = isActive && itemIdx == state.CursorIndex;
         bool isSelected = !item.IsParentDirectory && state.SelectedLocations.Contains(item.Location);
 
-        CellStyle style = isCursor ? cursor
+        CellStyle style = isCursor ? (isSelected ? new CellStyle(selStyle.Foreground, cursor.Background) : cursor)
                         : isSelected ? selStyle
                         : item.IsDirectory ? dirStyle
                         : fileStyle;

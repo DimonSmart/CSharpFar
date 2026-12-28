@@ -74,7 +74,7 @@ internal sealed class PanelRenderer
         var dirStyle = new CellStyle(p.DirectoryFg, p.PanelBackground);
         var cursor = new CellStyle(p.CursorActiveFg, p.CursorActiveBg);
         var footer = new CellStyle(p.FooterActiveFg, p.PanelBackground);
-        var selStyle = new CellStyle(p.PanelSelectedFg, p.PanelSelectedBg);
+        var selStyle = new CellStyle(p.PanelSelectedFg, p.PanelBackground);
 
         _screen.FillRegion(bounds, fill);
         _screen.DrawDoubleBox(bounds, border);
@@ -123,7 +123,7 @@ internal sealed class PanelRenderer
             bool isSelected = !item.IsParentDirectory &&
                               state.SelectedLocations.Contains(item.Location);
 
-            CellStyle style = isCursor ? cursor
+            CellStyle style = isCursor ? (isSelected ? new CellStyle(selStyle.Foreground, cursor.Background) : cursor)
                             : isSelected ? selStyle
                             : item.IsDirectory ? dirStyle
                             : fileStyle;
