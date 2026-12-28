@@ -1154,6 +1154,111 @@ public class MoveOperationTests : IDisposable
         Assert.Equal("existing", File.ReadAllText(Path.Combine(destination, "existing.txt")));
     }
 
+    [Fact]
+    public async Task MoveAsync_FallbackRetainsNewSourceChildAfterCopy()
+    {
+        string source = Path.Combine(_src, "Folder");
+        Directory.CreateDirectory(source);
+        Write(source, "original.txt", "original");
+        var service = new FileOperationService(FileOperationServiceDependencies.Default with
+        {
+            ForceMoveFallback = static (_, _) => true,
+            BeforeDeletePath = path =>
+            {
+                if (path == source)
+                    Write(source, "late.txt", "created during move");
+            },
+        });
+
+        var result = await service.MoveAsync([source], _dst);
+
+        Assert.True(result.PartiallyMoved);
+        Assert.NotEmpty(result.Errors);
+        Assert.Equal("created during move", File.ReadAllText(Path.Combine(source, "late.txt")));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(_dst, "Folder", "original.txt")));
+        Assert.False(File.Exists(Path.Combine(_dst, "Folder", "late.txt")));
+    }
+
+    [Fact]
+    public async Task MoveAsync_FallbackRetainsSourceChangedAfterCopyEvenAtSameLengthAndTime()
+    {
+        string source = Write(_src, "same.txt", "first");
+        DateTime originalTime = File.GetLastWriteTimeUtc(source);
+        var service = new FileOperationService(FileOperationServiceDependencies.Default with
+        {
+            ForceMoveFallback = static (_, _) => true,
+            BeforeDeletePath = path =>
+            {
+                if (path != source) return;
+                File.WriteAllText(source, "later");
+                File.SetLastWriteTimeUtc(source, originalTime);
+            },
+        });
+
+        var result = await service.MoveAsync([source], _dst);
+
+        Assert.True(result.PartiallyMoved);
+        Assert.NotEmpty(result.Errors);
+        Assert.Equal("later", File.ReadAllText(source));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(_dst, "same.txt")));
+    }
+
+    [Fact]
+    public async Task MoveAsync_FallbackDirectoryReplaceRetainsUncopiedSourceAndOldDestinationBackup()
+    {
+        string source = Path.Combine(_src, "Folder");
+        string destination = Path.Combine(_dst, "Folder");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(destination);
+        Write(source, "new.txt", "new");
+        Write(destination, "old.txt", "old");
+        var service = new FileOperationService(FileOperationServiceDependencies.Default with
+        {
+            ForceMoveFallback = static (_, _) => true,
+            BeforeDeletePath = path =>
+            {
+                if (path == source)
+                    Write(source, "late.txt", "late");
+            },
+        });
+
+        IOException error = await Assert.ThrowsAsync<IOException>(() =>
+            service.MoveAsync([source], _dst, onConflict: _ => ConflictChoice.Replace));
+
+        Assert.Equal("late", File.ReadAllText(Path.Combine(source, "late.txt")));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(destination, "new.txt")));
+        string backup = Assert.Single(Directory.GetDirectories(_dst, "Folder.csharpfar-replace-backup-*"));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(backup, "old.txt")));
+        Assert.Contains(backup, error.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MoveAsync_MergeRejectsDirectoryLinkOnEitherSide(bool sourceIsLink)
+    {
+        // Symlink creation requires developer mode or a privilege on Windows.
+        string external = Path.Combine(_tempRoot, "outside");
+        Directory.CreateDirectory(external);
+        Write(external, "outside.txt", "must stay outside");
+        string source = Path.Combine(_src, "Folder");
+        string destination = Path.Combine(_dst, "Folder");
+        string link = sourceIsLink ? source : destination;
+        string realDirectory = sourceIsLink ? destination : source;
+        Directory.CreateDirectory(realDirectory);
+        Write(realDirectory, "real.txt", "must stay in real directory");
+        try { Directory.CreateSymbolicLink(link, external); }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        { return; }
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            Svc().MoveAsync([source], _dst, onConflict: _ => ConflictChoice.Merge));
+
+        Assert.Equal("must stay outside", File.ReadAllText(Path.Combine(external, "outside.txt")));
+        Assert.Equal("must stay in real directory", File.ReadAllText(Path.Combine(realDirectory, "real.txt")));
+        Assert.NotNull(new DirectoryInfo(link).LinkTarget);
+    }
+
     // ── CancellationToken ─────────────────────────────────────────────────────
 
     [Fact]

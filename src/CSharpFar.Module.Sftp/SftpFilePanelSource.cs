@@ -7,7 +7,7 @@ using Renci.SshNet.Common;
 
 namespace CSharpFar.Module.Sftp;
 
-public sealed class SftpFilePanelSource : IModulePanel, IAsyncFilePanelSource, IReusableFilePanelSource, ITemporaryFilePanelSource, IFilePanelSourceActivation, ISafeNewFilePublicationProvider
+public sealed class SftpFilePanelSource : IModulePanel, IAsyncFilePanelSource, IReusableFilePanelSource, ITemporaryFilePanelSource, IFilePanelSourceActivation, ISafeNewFilePublicationProvider, IFileProviderPhysicalIdentity
 {
     private static readonly char[] ProviderPathSeparators = ['/'];
     private readonly SftpConnectionInfo _connection;
@@ -34,6 +34,10 @@ public sealed class SftpFilePanelSource : IModulePanel, IAsyncFilePanelSource, I
     }
 
     public PanelSourceId SourceId => PanelSourceId.Module(SftpModuleIds.ModuleId, _connection.Id);
+
+    public string PhysicalIdentity =>
+        new UriBuilder("sftp", _connection.Host, _connection.Port).Uri.GetLeftPart(UriPartial.Authority)
+        + ":" + Uri.EscapeDataString(_connection.Username);
 
     public string DisplayName => _connection.DisplayName;
 
