@@ -114,6 +114,11 @@ jobs:
         shell: bash
         run: bash eng/testing/run-file-publication-integration.sh
 
+      - name: Verify credential migration and native Secret Service
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash eng/testing/run-credential-vault-integration.sh
+
       - name: Verify Unix child interruption and panel restoration
         if: runner.os != 'Windows'
         shell: bash

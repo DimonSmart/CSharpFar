@@ -76,6 +76,17 @@ public sealed class SftpModule : ICSharpFarPlugin
 
     private ModuleActionResult OpenConnectionManager(PanelSide side)
     {
+        try { return OpenConnectionManagerCore(side); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Credential-vault or metadata failures must be visible to the
+            // user rather than silently reading or persisting a plaintext secret.
+            return ModuleActionResult.Failed(error.Message);
+        }
+    }
+
+    private ModuleActionResult OpenConnectionManagerCore(PanelSide side)
+    {
         if (!EnsureStorage(out string? storageError))
             return ModuleActionResult.Failed(storageError);
 
@@ -235,29 +246,32 @@ public sealed class SftpModule : ICSharpFarPlugin
 
     private void SaveConnectionResult(SftpConnectionDialogResult result)
     {
+        if (!result.SaveConnection)
+            return;
+
         if (result.SavePassword && result.Connection.CredentialId is not null)
         {
             CredentialStore.SavePassword(result.Connection.CredentialId, result.Password);
-        }
-        else if (result.PreviousCredentialId is not null)
-        {
-            CredentialStore.DeletePassword(result.PreviousCredentialId);
-        }
-
-        if (result.SaveConnection)
             SaveConnection(result.Connection);
+        }
+        else
+        {
+            SaveConnection(result.Connection, result.PreviousCredentialId);
+        }
     }
 
-    private void SaveConnection(SftpConnectionInfo connection)
+    private void SaveConnection(SftpConnectionInfo connection, string? credentialToRemove = null)
     {
-        var connections = ConnectionStore.Load().ToList();
+        var previous = ConnectionStore.Load().ToArray();
+        var connections = previous.ToList();
         int index = connections.FindIndex(c => string.Equals(c.Id, connection.Id, StringComparison.Ordinal));
         if (index >= 0)
             connections[index] = connection;
         else
             connections.Add(connection);
 
-        ConnectionStore.Save(connections);
+        SavedConnectionPersistence.SaveThenRemoveCredential(previous, connections,
+            ConnectionStore.Load, ConnectionStore.Save, CredentialStore, credentialToRemove);
     }
 
     private void DeleteConnection(SftpConnectionInfo connection)
@@ -265,14 +279,12 @@ public sealed class SftpModule : ICSharpFarPlugin
         if (!StartupInfo.Ui.Confirm("SFTP", "Delete saved connection?", connection.DisplayName))
             return;
 
-        var connections = ConnectionStore
-            .Load()
+        var previous = ConnectionStore.Load().ToArray();
+        var connections = previous
             .Where(item => !string.Equals(item.Id, connection.Id, StringComparison.Ordinal))
-            .ToList();
-        ConnectionStore.Save(connections);
-
-        if (connection.CredentialId is not null)
-            CredentialStore.DeletePassword(connection.CredentialId);
+            .ToArray();
+        SavedConnectionPersistence.SaveThenRemoveCredential(previous, connections,
+            ConnectionStore.Load, ConnectionStore.Save, CredentialStore, connection.CredentialId);
     }
 
     private bool EnsureStorage(out string error)
