@@ -131,7 +131,7 @@ public sealed class ProviderAliasedCopyTests : IDisposable
 
     private sealed class KnownAliasSource(string id, string root) : AliasSource(id, root), IFileProviderPhysicalIdentity
     {
-        public string PhysicalIdentity => "test:" + root;
+        public string PhysicalIdentity => "test:" + PhysicalRoot;
     }
 
     // Two sessions backed by exactly the same physical bytes but with no
@@ -153,7 +153,8 @@ public sealed class ProviderAliasedCopyTests : IDisposable
         public string NormalizePath(string path) => path;
         public bool IsRootPath(string path) => path == "/";
         public string? GetParentPath(string path) => path == "/" ? null : "/";
-        private string Physical(string path) => Path.Combine(root, path.TrimStart('/'));
+        protected string PhysicalRoot => root;
+        private string Physical(string path) => Path.Combine(PhysicalRoot, path.TrimStart('/'));
 
         public IReadOnlyList<FilePanelItem> EnumerateDirectory(string path, CancellationToken token = default) =>
             Directory.EnumerateFileSystemEntries(Physical(path)).Select(file => GetItem("/" + Path.GetFileName(file), token)!).ToArray();
