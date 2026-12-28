@@ -76,7 +76,7 @@ public sealed class PlatformCompositionTests
             driver,
             new ShellService("/bin/sh", "-c \"{0}\""),
             new UnixShellFileLauncher(new UnixExecutableFileDetector()),
-            new FileCredentialStore(Path.GetTempPath()),
+            new LinuxSecretServiceCredentialStore(Path.GetTempPath()),
             new LinuxVolumeService(),
             new VolumeInfoService(),
             new FileSystemLocationService(),
@@ -87,7 +87,7 @@ public sealed class PlatformCompositionTests
         Assert.IsNotType<DpapiCredentialStore>(platform.CredentialStore);
         Assert.IsNotType<WindowsVolumeService>(platform.VolumeService);
         Assert.IsType<UnixShellFileLauncher>(platform.FileLauncher);
-        Assert.IsType<FileCredentialStore>(platform.CredentialStore);
+        Assert.IsType<LinuxSecretServiceCredentialStore>(platform.CredentialStore);
         Assert.IsType<LinuxVolumeService>(platform.VolumeService);
         Assert.IsType<LinuxFileSystemPlatformOperations>(platform.FileSystemOperations);
         Assert.False(platform.ProcessesAndPorts.Support.IsSupported);
@@ -103,9 +103,10 @@ public sealed class PlatformCompositionTests
         using var platform = new MacOsPlatformServices(
             driver, driver, new ShellService("/bin/sh", "-c \"{0}\""),
             new UnixShellFileLauncher(new UnixExecutableFileDetector(), new MacOsAssociationLauncher()),
-            new FileCredentialStore(Path.GetTempPath()), new MacOsVolumeService(), new VolumeInfoService(),
+            new MacOsKeychainCredentialStore(Path.GetTempPath()), new MacOsVolumeService(), new VolumeInfoService(),
             new FileSystemLocationService(), new MacOsVolumeMountPointService(), new MacOsFileSystemPlatformOperations());
 
+        Assert.IsType<MacOsKeychainCredentialStore>(platform.CredentialStore);
         Assert.IsType<MacOsVolumeService>(platform.VolumeService);
         Assert.IsType<MacOsFileSystemPlatformOperations>(platform.FileSystemOperations);
         Assert.IsNotType<LinuxVolumeService>(platform.VolumeService);

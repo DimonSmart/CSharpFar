@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using CSharpFar.Core.Abstractions;
 using CSharpFar.Core.FileMasks;
 using CSharpFar.Core.Highlighting;
@@ -209,7 +210,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         var destination = RequireDestinationLocation(request);
         var source = _sources.GetSource(sources[0].SourceId);
         var target = _sources.GetSource(destination.SourceId);
-        var plan = source.SourceId == target.SourceId || SamePhysicalContainer(source, target)
+        var plan = ProviderContainerIdentity.CanRenameBetween(source, target)
             ? await new MoveExecutor(this).BuildProviderMovePlanAsync(source, sources, destination.SourcePath,
                 request.Options, request.UseDestinationTemplate, cancellationToken).ConfigureAwait(false)
             : await BuildProviderCopyPlanAsync(sources, destination, request.Options,
@@ -282,7 +283,8 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         OperationState state,
         CancellationToken cancellationToken,
         bool useLocalStrategy = false,
-        string? rootTarget = null)
+        string? rootTarget = null,
+        bool collectMoveReceipts = false)
     {
         if (!useLocalStrategy)
             ValidateProviderCopyOptions(request.Options);
@@ -291,8 +293,9 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         var sources = RequireSourceLocations(request);
         var destinationSource = _sources.GetSource(destination.SourceId);
         var plan = await BuildProviderCopyPlanAsync(sources, destination, request.Options, request.UseDestinationTemplate, cancellationToken, state, rootTarget).ConfigureAwait(false);
-        var copiedFiles = new List<string>();
-        var copiedFolders = new List<string>();
+        var receipts = collectMoveReceipts ? new MoveCopyReceipts() : null;
+        if (receipts is not null && request.Options.SymlinkMode == SymlinkCopyMode.CopyTargetContents)
+            EnsureNoFollowedMoveLinks(plan, sources);
         int skippedBefore = state.SkippedCount;
         int errorsBefore = state.Errors.Count;
 
@@ -309,7 +312,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                 {
                     await CopyProviderPlanItemsAsync(plan, batch, request.Options,
                         conflictResolver, state, cancellationToken,
-                        copiedFiles, copiedFolders, useLocalStrategy: useLocalStrategy).ConfigureAwait(false);
+                        receipts, useLocalStrategy: useLocalStrategy).ConfigureAwait(false);
                     state.ReportCommitting(destination.SourcePath);
                 }, cancellationToken).ConfigureAwait(false);
                 if (warning is not null) state.AddWarning(destination.SourcePath, warning);
@@ -324,13 +327,13 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         {
             await CopyProviderPlanItemsAsync(plan, destinationSource, request.Options,
                 conflictResolver, state, cancellationToken,
-                copiedFiles, copiedFolders, useLocalStrategy: useLocalStrategy).ConfigureAwait(false);
+                receipts, useLocalStrategy: useLocalStrategy).ConfigureAwait(false);
         }
 
         return new CopyOutcome(
-            copiedFiles.Count > 0 || copiedFolders.Count > 0,
+            receipts?.Any == true,
             state.SkippedCount == skippedBefore && state.Errors.Count == errorsBefore,
-            copiedFiles);
+            receipts);
     }
 
     private async Task CopyProviderPlanItemsAsync(
@@ -340,8 +343,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         IFileOperationConflictResolver conflictResolver,
         OperationState state,
         CancellationToken cancellationToken,
-        ICollection<string>? copiedFiles = null,
-        ICollection<string>? copiedFolders = null,
+        MoveCopyReceipts? receipts = null,
         bool useLocalStrategy = false)
     {
         foreach (var plannedItem in plan)
@@ -356,7 +358,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
 
             await CopyProviderItemAsync(
                 plannedItem, destinationSource,
-                options, conflictResolver, state, cancellationToken, copiedFiles, copiedFolders,
+                options, conflictResolver, state, cancellationToken, receipts,
                 useLocalStrategy).ConfigureAwait(false);
         }
     }
@@ -368,8 +370,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         IFileOperationConflictResolver conflictResolver,
         OperationState state,
         CancellationToken cancellationToken,
-        ICollection<string>? copiedFiles = null,
-        ICollection<string>? copiedFolders = null,
+        MoveCopyReceipts? receipts = null,
         bool useLocalStrategy = false)
     {
         IFilePanelSource source = plannedItem.Source;
@@ -377,12 +378,17 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         string destinationPath = plannedItem.TargetPath;
         FilePanelItem sourceItem = plannedItem.Item ?? throw new InvalidOperationException("Missing planned source item.");
         bool isLink = (sourceItem.Attributes & FileAttributes.ReparsePoint) != 0;
+        LocalMoveIdentity? localIdentity = receipts is not null
+            ? CaptureLocalMoveIdentity(source, sourcePath) : null;
+        if (receipts is not null &&
+            !SafeFileWriteService.SameDestination(sourceItem,
+                await source.AsAsync().GetItemAsync(sourcePath, cancellationToken).ConfigureAwait(false)))
+            throw SourceChanged(sourcePath);
         if (isLink && source.SourceId != PanelSourceId.Local)
             throw new NotSupportedException($"Symbolic links are unsupported for source provider '{source.DisplayName}'.");
         if (sourceItem.IsDirectory && !(isLink && options.SymlinkMode == SymlinkCopyMode.CopyLink))
         {
-            if (source.SourceId == destinationSource.SourceId ||
-                SamePhysicalContainer(source, destinationSource))
+            if (ProviderContainerIdentity.Same(source, destinationSource))
                 FileCopyPlanBuilder.ValidateCopyTarget(source, sourcePath, destinationPath, sourceItem.IsDirectory);
             await EnsureProviderDestinationDirectoryAsync(destinationSource, destinationPath, cancellationToken).ConfigureAwait(false);
             await destinationSource.AsAsync().CreateDirectoryAsync(destinationPath, cancellationToken).ConfigureAwait(false);
@@ -398,8 +404,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                         conflictResolver,
                         state,
                         cancellationToken,
-                        copiedFiles,
-                        copiedFolders,
+                        receipts,
                         useLocalStrategy)
                     .ConfigureAwait(false);
             }
@@ -409,7 +414,8 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                     [new CopyDirectoryPlanItem(sourcePath, destinationPath)],
                     options, state, cancellationToken);
 
-            copiedFolders?.Add(sourcePath);
+            receipts?.Directories.Add(new CopiedDirectoryReceipt(
+                new PanelLocation(source.SourceId, sourcePath), new PanelLocation(destinationSource.SourceId, destinationPath), sourceItem, localIdentity));
             state.CompleteItem();
             return;
         }
@@ -417,16 +423,14 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         state.WaitIfPaused(cancellationToken);
         if (useLocalStrategy)
         {
-            if (await CopyLocalPlannedFileAsync(
-                    plannedItem, options, conflictResolver, state, cancellationToken)
-                .ConfigureAwait(false))
-                copiedFiles?.Add(sourcePath);
+            await CopyLocalPlannedFileAsync(
+                plannedItem, options, conflictResolver, state, cancellationToken, receipts, localIdentity)
+                .ConfigureAwait(false);
             return;
         }
-        if ((source.SourceId == destinationSource.SourceId ||
-            SamePhysicalContainer(source, destinationSource)) &&
+        if (ProviderContainerIdentity.Same(source, destinationSource) &&
             ProviderPathRelations.PathsEqual(source, sourcePath, destinationPath))
-            throw new IOException("Cannot copy an archive entry onto itself.");
+            throw new IOException("Source and destination refer to the same provider item.");
         if (isLink && options.SymlinkMode == SymlinkCopyMode.CopyLink)
             throw new NotSupportedException("The destination provider cannot create symbolic links safely.");
         FilePanelItem? approvedDestination = null;
@@ -458,8 +462,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                     destinationPath = string.IsNullOrWhiteSpace(decision.NewDestinationPath)
                         ? await GenerateProviderNameAsync(destinationSource, destinationPath, cancellationToken).ConfigureAwait(false)
                         : decision.NewDestinationPath;
-                    if (source.SourceId == destinationSource.SourceId ||
-                        SamePhysicalContainer(source, destinationSource))
+                    if (ProviderContainerIdentity.Same(source, destinationSource))
                         FileCopyPlanBuilder.ValidateCopyTarget(source, sourcePath, destinationPath, sourceItem.IsDirectory);
                     continue;
                 case ConflictDecisionMode.Cancel:
@@ -478,43 +481,62 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         }
 
         await EnsureProviderDestinationDirectoryAsync(destinationSource, destinationPath, cancellationToken).ConfigureAwait(false);
-        // A direct write may truncate an approved target during OpenWriteAsync.
-        // Open the input first so an inaccessible source cannot cause that damage.
-        Stream? preparedInput = SafeFileWriteService.UsesBestEffort(destinationSource, approvedDestination is not null)
-            ? await source.AsAsync().OpenReadAsync(sourcePath, cancellationToken).ConfigureAwait(false)
+        ProviderReadSnapshot? snapshot = SafeFileWriteService.UsesBestEffort(destinationSource, approvedDestination is not null)
+            ? await ProviderReadSnapshot.PrepareAsync(source, sourcePath, destinationPath, sourceItem.Size, state, cancellationToken)
+                .ConfigureAwait(false)
             : null;
         try
         {
+            using var digest = receipts is not null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
             string? warning = await SafeFileWriteService.WriteProviderAsync(
                 destinationSource, destinationPath, approvedDestination, sourceItem.Size,
                 async output =>
                 {
                     long done = 0;
-                    await using Stream input = preparedInput ??
+                    Stream input = snapshot?.Stream ??
                         await source.AsAsync().OpenReadAsync(sourcePath, cancellationToken).ConfigureAwait(false);
-                    preparedInput = null;
-                    byte[] buffer = new byte[CopyBufferSize];
-                    while (true)
+                    try
                     {
-                        state.WaitIfPaused(cancellationToken);
-                        int read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-                        if (read == 0) break;
-                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                        done += read;
-                        state.AddBytes(read);
-                        state.Report(sourcePath, destinationPath, done, sourceItem.Size ?? 0);
+                        byte[] buffer = new byte[CopyBufferSize];
+                        while (true)
+                        {
+                            state.WaitIfPaused(cancellationToken);
+                            int read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                            if (read == 0) break;
+                            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                            digest?.AppendData(buffer, 0, read);
+                            done += read;
+                            state.AddBytes(read);
+                            state.Report(sourcePath, destinationPath, done, sourceItem.Size ?? 0);
+                        }
+                        return done;
                     }
-                    return done;
+                    finally
+                    {
+                        if (snapshot is null) await input.DisposeAsync().ConfigureAwait(false);
+                    }
                 }, options.KeepPartialFilesOnError, cancellationToken, _dependencies.PublishLocalFile, _dependencies.PublishNewLocalFile).ConfigureAwait(false);
             if (warning is not null) state.AddWarning(destinationPath, warning);
+            receipts?.Files.Add(new CopiedFileReceipt(
+                new PanelLocation(source.SourceId, sourcePath), new PanelLocation(destinationSource.SourceId, destinationPath),
+                sourceItem, localIdentity, Convert.ToHexString(digest!.GetHashAndReset())));
+        }
+        catch (Exception error) when (snapshot is not null)
+        {
+            throw snapshot.RetainAfterPublicationFailure(destinationPath, error, cancellationToken);
         }
         finally
         {
-            if (preparedInput is not null)
-                await preparedInput.DisposeAsync().ConfigureAwait(false);
+            if (snapshot is not null)
+            {
+                try { await snapshot.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception cleanup)
+                {
+                    state.AddWarning(snapshot.Path, $"Source snapshot cleanup failed: {cleanup.Message}");
+                }
+            }
         }
 
-        copiedFiles?.Add(sourcePath);
         state.CopiedCount++;
         state.CompleteItem();
     }
@@ -524,7 +546,9 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         FileOperationOptions options,
         IFileOperationConflictResolver conflictResolver,
         OperationState state,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        MoveCopyReceipts? receipts,
+        LocalMoveIdentity? localIdentity)
     {
         string sourcePath = item.SourcePath;
         bool copyLink = (item.Item!.Attributes & FileAttributes.ReparsePoint) != 0 &&
@@ -551,11 +575,14 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                 state.AddBytes(file.Size);
                 state.CompleteItem();
                 state.Report(sourcePath, target.Path, file.Size, file.Size);
+                receipts?.Files.Add(new CopiedFileReceipt(PanelLocation.Local(sourcePath), PanelLocation.Local(target.Path),
+                    item.Item, localIdentity, null));
                 return true;
             }
 
             return await CopyFileContentsAsync(
-                file, target, options, conflictResolver, state, cancellationToken)
+                file, target, options, conflictResolver, state, cancellationToken,
+                receipts, item.Item!, localIdentity)
                 .ConfigureAwait(false);
         }
         catch (CopyRetryableIOException ex) when (
@@ -576,12 +603,6 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             return false;
         }
     }
-
-    private static bool SamePhysicalContainer(IFilePanelSource first, IFilePanelSource second) =>
-        first is IFileProviderPhysicalIdentity a &&
-        second is IFileProviderPhysicalIdentity b &&
-        string.Equals(a.PhysicalIdentity, b.PhysicalIdentity,
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private async Task CreateProviderDirectoryAsync(
         FileOperationRequest request,
@@ -789,7 +810,10 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         FileOperationOptions options,
         IFileOperationConflictResolver conflictResolver,
         OperationState state,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        MoveCopyReceipts? receipts,
+        FilePanelItem observedSource,
+        LocalMoveIdentity? localIdentity)
     {
         bool retry = options.CopyMode == CopyMode.Reliable;
         bool wrap = retry || options.CopyMode == CopyMode.FastSalvage;
@@ -830,11 +854,15 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             cancellationToken.ThrowIfCancellationRequested();
             if (new FileInfo(staging).Length != file.Size)
                 throw new IOException($"Incomplete copy from '{file.SourcePath}' to '{destination}'.");
+            string? digest = receipts is not null
+                ? await HashFileAsync(staging, cancellationToken).ConfigureAwait(false) : null;
             _platformOperations.PreserveFileMetadata(file.SourcePath, staging, options, state);
             cancellationToken.ThrowIfCancellationRequested();
             string? leftover = SafeLocalFilePublisher.PublishChecked(staging, destination, initialTarget.ExpectedDestination, _dependencies.PublishLocalFile, _dependencies.PublishNewLocalFile);
             if (leftover is not null)
                 state.AddWarning(destination, $"Backup cleanup failed after publishing '{destination}'. Backup: {leftover}");
+            receipts?.Files.Add(new CopiedFileReceipt(PanelLocation.Local(file.SourcePath), PanelLocation.Local(destination),
+                observedSource, localIdentity, digest));
             state.CopiedCount++;
             state.CompleteItem();
             return true;
@@ -1388,7 +1416,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         public string DestinationPath => Mapping.Destination.SourcePath;
     }
 
-    private readonly record struct CopyOutcome(bool CopiedSomething, bool Completed, IReadOnlyList<string> SuccessfullyCopiedSources);
+    private readonly record struct CopyOutcome(bool CopiedSomething, bool Completed, MoveCopyReceipts? Receipts);
 
     private enum CopyDestinationAction
     {

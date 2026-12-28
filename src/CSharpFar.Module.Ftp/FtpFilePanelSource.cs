@@ -10,7 +10,7 @@ using FluentFTP.Exceptions;
 
 namespace CSharpFar.Module.Ftp;
 
-public sealed class FtpFilePanelSource : IModulePanel, IAsyncFilePanelSource, IReusableFilePanelSource, ITemporaryFilePanelSource, IFilePanelSourceActivation
+public sealed class FtpFilePanelSource : IModulePanel, IAsyncFilePanelSource, IReusableFilePanelSource, ITemporaryFilePanelSource, IFilePanelSourceActivation, IFileProviderPhysicalIdentity
 {
     private static readonly char[] ProviderPathSeparators = ['/', '\\'];
     private readonly FtpConnectionInfo _connection;
@@ -37,6 +37,10 @@ public sealed class FtpFilePanelSource : IModulePanel, IAsyncFilePanelSource, IR
     }
 
     public PanelSourceId SourceId => PanelSourceId.Module(FtpModuleIds.ModuleId, _connection.Id);
+
+    public string PhysicalIdentity =>
+        new UriBuilder("ftp", _connection.Host, _connection.Port).Uri.GetLeftPart(UriPartial.Authority)
+        + ":" + Uri.EscapeDataString(_connection.Username);
 
     public string DisplayName => _connection.DisplayName;
 
