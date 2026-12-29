@@ -147,7 +147,7 @@ internal sealed class SnapshotRasterizer : IDisposable
         ConsoleColor.Cyan => new SKColor(97, 214, 214),
         ConsoleColor.Red => new SKColor(231, 72, 86),
         ConsoleColor.Magenta => new SKColor(180, 0, 158),
-        ConsoleColor.Yellow => new SKColor(249, 241, 165),
+        ConsoleColor.Yellow => new SKColor(255, 255, 0),
         ConsoleColor.White => new SKColor(242, 242, 242),
         _ => new SKColor(242, 242, 242),
     };
