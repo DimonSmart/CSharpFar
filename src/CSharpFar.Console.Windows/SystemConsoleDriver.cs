@@ -694,6 +694,7 @@ public sealed class SystemConsoleDriver : IConsoleDriver, IConsoleFrameWriter, I
         var appInfo = originalInfo;
         appInfo.ColorTable = [.. originalInfo.ColorTable];
         appInfo.ColorTable[(int)ConsoleColor.DarkBlue] = Win32ConsoleApi.MakeColorRef(0, 0, 117);
+        appInfo.ColorTable[(int)ConsoleColor.Yellow] = Win32ConsoleApi.MakeColorRef(255, 255, 0);
         return Win32ConsoleApi.TrySetConsoleScreenBufferInfoEx(consoleHandle, appInfo);
     }
 

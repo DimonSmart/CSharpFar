@@ -12,12 +12,12 @@ public sealed class PanelSelectionPaletteTests
     public void PanelSelectionColors_AreIndependentOfReusableUiSelectionColors()
     {
         var normal = CSharpFarPaletteRegistry.Default;
-        Assert.Equal(ConsoleColor.DarkYellow, normal.PanelSelectedFg);
+        Assert.Equal(ConsoleColor.Yellow, normal.PanelSelectedFg);
         Assert.Equal(ConsoleColor.Yellow, normal.Ui.SelectedFg);
         Assert.Equal(ConsoleColor.DarkBlue, normal.Ui.SelectedBg);
 
         var classic = CSharpFarPaletteRegistry.FarClassic;
-        Assert.Equal(ConsoleColor.DarkYellow, classic.PanelSelectedFg);
+        Assert.Equal(ConsoleColor.Yellow, classic.PanelSelectedFg);
         Assert.Equal(ConsoleColor.Black, classic.Ui.SelectedFg);
         Assert.Equal(ConsoleColor.Green, classic.Ui.SelectedBg);
     }
