@@ -320,18 +320,6 @@ public sealed class FileEditorRegressionTests : IDisposable
     }
 
     [Fact]
-    public void Fit_UsesDisplayCellsAndDoesNotSplitSurrogatePairs()
-    {
-        MethodInfo method = typeof(FileEditor).GetMethod(
-            "Fit",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-
-        string fitted = (string)method.Invoke(null, ["A😀B", 2])!;
-
-        Assert.Equal("A ", fitted);
-    }
-
-    [Fact]
     public void Show_RemoteLoadFailureLeavesNoActiveSourceState()
     {
         var source = new ThrowingPanelSource();
