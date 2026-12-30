@@ -28,6 +28,7 @@ namespace CSharpFar.App.Bootstrap;
 
 internal sealed class ApplicationServices
 {
+    public required ScreenRenderer Screen { get; init; }
     public required PanelController PanelController { get; init; }
     public required CommandLineInputController CommandLineInput { get; init; }
     public required CommandCompletionController CommandCompletionController { get; init; }

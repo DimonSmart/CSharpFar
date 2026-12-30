@@ -1,6 +1,7 @@
 using CSharpFar.App.CommandLine;
 using CSharpFar.App.FunctionKeys;
 using CSharpFar.App.Panels;
+using CSharpFar.App.State;
 using CSharpFar.Core.Controllers;
 using CSharpFar.Core.Models;
 using AppSettingsAlias = CSharpFar.Core.Models.AppSettings;
@@ -30,7 +31,7 @@ internal sealed class KeyboardInputContext
     public Func<string, object?, bool> ExecuteRegisteredCommand { get; set; } = (_, _) => throw Missing();
     public Action<PanelSide> ToggleSelectAllPanelItems { get; set; } = _ => throw Missing();
     public required Func<bool> CopyCommandLineSelection { get; init; }
-    public required Func<bool> PasteTextIntoCommandLine { get; init; }
+    public required Func<ApplicationWorkspaceMode, bool> PasteTextIntoCommandLine { get; init; }
     public required Action OnCommandLineTextEdited { get; init; }
     public Action<FilePanelState, PanelSide> CloseSearchResultsPanel { get; set; } =
         (_, _) => throw Missing();
