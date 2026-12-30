@@ -103,7 +103,7 @@ public sealed class PanelController
     }
 
     public void RefreshSelectionSummary(FilePanelState state) =>
-        RefreshSelectedSummary(state);
+        PanelSelection.RefreshSummary(state);
 
     public void ReplaceContent(
         FilePanelState state,
@@ -131,7 +131,7 @@ public sealed class PanelController
         state.CurrentLocation = NormalizeLocation(content.Location);
         state.Items.Clear();
         state.Items.AddRange(sortedItems);
-        ResetSelection(state);
+        PanelSelection.Reset(state, _sources);
         state.CursorIndex = preserveCurrentItem ? previousCursorIndex : 0;
         state.ScrollOffset = preserveCurrentItem ? previousScrollOffset : 0;
         state.ProviderCapabilities = content.Capabilities;
@@ -153,7 +153,7 @@ public sealed class PanelController
         }
         else
             NormalizeCursor(state, visibleRows);
-        RefreshSelectedSummary(state);
+        PanelSelection.RefreshSummary(state);
     }
 
     internal void ApplyLoadedLocation(
@@ -180,7 +180,7 @@ public sealed class PanelController
         }
         state.SearchRequest = null;
         state.SearchWasCancelled = false;
-        ResetSelection(state);
+        PanelSelection.Reset(state, _sources);
         state.CursorIndex = 0;
         state.ScrollOffset = 0;
     }
@@ -398,8 +398,8 @@ public sealed class PanelController
         state.ProviderCapabilities = view.ProviderCapabilities;
         state.LoadError = null;
 
-        RetainVisibleSelection(state);
-        RefreshSelectedSummary(state);
+        PanelSelection.RetainVisible(state);
+        PanelSelection.RefreshSummary(state);
 
         RestoreCursorAfterItemsChanged(
             state,
@@ -491,60 +491,22 @@ public sealed class PanelController
         FilePanelState state,
         int anchorIndex,
         int targetIndex,
-        AppSettings.PanelOptionsSettings? options = null)
-    {
-        if (anchorIndex < 0 || anchorIndex >= state.Items.Count ||
-            targetIndex < 0 || targetIndex >= state.Items.Count)
-            return;
-
-        options ??= new AppSettings.PanelOptionsSettings();
-        bool changed = false;
-        int first = Math.Min(anchorIndex, targetIndex);
-        int last = Math.Max(anchorIndex, targetIndex);
-
-        for (int i = first; i <= last; i++)
-        {
-            FilePanelItem item = state.Items[i];
-            if (!CanSelect(item, options))
-                continue;
-
-            changed |= state.SelectedLocations.Add(item.Location);
-        }
-
-        if (changed)
-            RefreshSelectedSummary(state);
-    }
+        AppSettings.PanelOptionsSettings? options = null) =>
+        PanelSelection.SelectRange(state, anchorIndex, targetIndex, options);
 
     public void ToggleSelection(
         FilePanelState state,
         int visibleRows,
         AppSettings.PanelOptionsSettings? options = null)
     {
-        options ??= new AppSettings.PanelOptionsSettings();
-        var item = CurrentItem(state);
-        if (item is not null && CanSelect(item, options))
-        {
-            if (!state.SelectedLocations.Remove(item.Location))
-                state.SelectedLocations.Add(item.Location);
-            RefreshSelectedSummary(state);
-        }
+        ToggleCurrentSelection(state, options);
         MoveCursor(state, +1, visibleRows);
     }
 
     public void ToggleCurrentSelection(
         FilePanelState state,
-        AppSettings.PanelOptionsSettings? options = null)
-    {
-        options ??= new AppSettings.PanelOptionsSettings();
-        var item = CurrentItem(state);
-        if (item is null || !CanSelect(item, options))
-            return;
-
-        if (!state.SelectedLocations.Remove(item.Location))
-            state.SelectedLocations.Add(item.Location);
-
-        RefreshSelectedSummary(state);
-    }
+        AppSettings.PanelOptionsSettings? options = null) =>
+        PanelSelection.Toggle(state, CurrentItem(state), options ?? new AppSettings.PanelOptionsSettings());
 
     public void ToggleSelectAll(
         FilePanelState state,
@@ -556,19 +518,7 @@ public sealed class PanelController
         AppSettings.PanelOptionsSettings? options,
         int visibleRows)
     {
-        options ??= new AppSettings.PanelOptionsSettings();
-        var selectable = state.Items.Where(i => CanSelect(i, options)).ToList();
-        bool allSelected = selectable.Count > 0 &&
-                           selectable.All(i => state.SelectedLocations.Contains(i.Location));
-
-        state.SelectedLocations.Clear();
-        if (!allSelected)
-            foreach (var item in selectable)
-            {
-                state.SelectedLocations.Add(item.Location);
-            }
-
-        RefreshSelectedSummary(state);
+        PanelSelection.ToggleAll(state, options ?? new AppSettings.PanelOptionsSettings());
         MoveParentCursorAfterBulkSelection(state, visibleRows);
     }
 
@@ -582,14 +532,7 @@ public sealed class PanelController
         AppSettings.PanelOptionsSettings? options,
         int visibleRows)
     {
-        options ??= new AppSettings.PanelOptionsSettings();
-        foreach (var item in state.Items.Where(i => CanSelect(i, options)))
-        {
-            if (!state.SelectedLocations.Remove(item.Location))
-                state.SelectedLocations.Add(item.Location);
-        }
-
-        RefreshSelectedSummary(state);
+        PanelSelection.Invert(state, options ?? new AppSettings.PanelOptionsSettings());
         MoveParentCursorAfterBulkSelection(state, visibleRows);
     }
 
@@ -639,8 +582,8 @@ public sealed class PanelController
         state.Summary = view.Summary;
         state.ProviderCapabilities = view.ProviderCapabilities;
         state.LoadError = null;
-        RetainVisibleSelection(state);
-        RefreshSelectedSummary(state);
+        PanelSelection.RetainVisible(state);
+        PanelSelection.RefreshSummary(state);
 
         RestoreCursorAfterItemsChanged(
             state,
@@ -677,12 +620,8 @@ public sealed class PanelController
             previousItem?.Location);
     }
 
-    public static bool CanSelect(FilePanelItem item, AppSettings.PanelOptionsSettings options)
-    {
-        if (item.IsParentDirectory) return false;
-        if (item.IsDirectory && !options.SelectFolders) return false;
-        return true;
-    }
+    public static bool CanSelect(FilePanelItem item, AppSettings.PanelOptionsSettings options) =>
+        PanelSelection.CanSelect(item, options);
 
     private static void EnsureVisible(FilePanelState state, int visibleRows)
     {
@@ -713,68 +652,6 @@ public sealed class PanelController
             : previousCursorIndex;
 
         NormalizeCursor(state, visibleRows);
-    }
-
-    private static void RefreshSelectedSummary(FilePanelState state)
-    {
-        int selectedCount = 0;
-        long selectedFileSize = 0;
-
-        foreach (var item in state.Items)
-        {
-            if (item.IsParentDirectory)
-                continue;
-            if (!state.SelectedLocations.Contains(item.Location))
-                continue;
-
-            selectedCount++;
-            if (!item.IsDirectory)
-                selectedFileSize += item.Size ?? 0;
-        }
-
-        var summary = state.Summary;
-        if (summary is null)
-        {
-            long totalFileSize = 0;
-            int fileCount = 0;
-            int directoryCount = 0;
-
-            foreach (var item in state.Items)
-            {
-                if (item.IsParentDirectory)
-                    continue;
-                if (item.IsDirectory)
-                    directoryCount++;
-                else
-                {
-                    fileCount++;
-                    totalFileSize += item.Size ?? 0;
-                }
-            }
-
-            state.Summary = new PanelSummary
-            {
-                VisibleItemCount = fileCount + directoryCount,
-                FileCount = fileCount,
-                DirectoryCount = directoryCount,
-                TotalFileSize = totalFileSize,
-                SelectedCount = selectedCount,
-                SelectedFileSize = selectedFileSize,
-            };
-            return;
-        }
-
-        state.Summary = new PanelSummary
-        {
-            VisibleItemCount = summary.VisibleItemCount,
-            FileCount = summary.FileCount,
-            DirectoryCount = summary.DirectoryCount,
-            TotalFileSize = summary.TotalFileSize,
-            SelectedCount = selectedCount,
-            SelectedFileSize = selectedFileSize,
-            VolumeSpace = summary.VolumeSpace,
-            VolumeSpaceUnavailable = summary.VolumeSpaceUnavailable,
-        };
     }
 
     private PanelLocation NormalizeLocation(PanelLocation location) =>
@@ -840,25 +717,6 @@ public sealed class PanelController
 
     private static bool IsPanelLoadException(Exception exception) =>
         exception is IOException or UnauthorizedAccessException;
-
-    private void ResetSelection(FilePanelState state)
-    {
-        var sources = new List<IFilePanelSource>();
-        if (_sources is not null)
-        {
-            foreach (var id in state.Items.Select(item => item.SourceId).Append(state.SourceId).Distinct())
-                if (_sources.TryGetSource(id, out var source))
-                    sources.Add(source);
-        }
-        state.SelectedLocations = new HashSet<PanelLocation>(new PanelLocationComparer(sources));
-    }
-
-    private static void RetainVisibleSelection(FilePanelState state)
-    {
-        var visible = state.Items.Where(item => !item.IsParentDirectory)
-            .Select(item => item.Location).ToHashSet(state.SelectedLocations.Comparer);
-        state.SelectedLocations.IntersectWith(visible);
-    }
 
     private static readonly IReadOnlySet<PanelLocation> s_emptySet = new HashSet<PanelLocation>();
 }

@@ -165,25 +165,7 @@ public sealed class PanelViewBuilder : IPanelViewBuilder
         var sorted = _sort.Sort(items, request.SortMode, request.SortDescending, sortOptions);
 
         // 6. Calculate summary
-        long totalBytes = 0;
-        int fileCount = 0;
-        int dirCount = 0;
-        int selCount = 0;
-        long selBytes = 0;
-
-        foreach (var item in sorted)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (item.IsParentDirectory) continue;
-            if (item.IsDirectory) dirCount++;
-            else { fileCount++; totalBytes += item.Size ?? 0; }
-            if (request.SelectedLocations.Contains(item.Location))
-            {
-                selCount++;
-                if (!item.IsDirectory) selBytes += item.Size ?? 0;
-            }
-        }
-
+        cancellationToken.ThrowIfCancellationRequested();
         VolumeSpaceInfo? vsInfo = null;
         bool vsUnavail = false;
         if (opts.ShowFreeSize && _volumeInfo is not null)
@@ -192,17 +174,8 @@ public sealed class PanelViewBuilder : IPanelViewBuilder
             catch { vsUnavail = true; }
         }
 
-        var summary = new PanelSummary
-        {
-            VisibleItemCount = fileCount + dirCount,
-            FileCount = fileCount,
-            DirectoryCount = dirCount,
-            TotalFileSize = totalBytes,
-            SelectedCount = selCount,
-            SelectedFileSize = selBytes,
-            VolumeSpace = vsInfo,
-            VolumeSpaceUnavailable = vsUnavail,
-        };
+        var summary = PanelSelection.CalculateSummary(
+            sorted, request.SelectedLocations, cancellationToken, vsInfo, vsUnavail);
 
         return new PanelView
         {
