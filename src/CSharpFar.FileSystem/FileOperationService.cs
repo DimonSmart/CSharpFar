@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using CSharpFar.Core.Abstractions;
 using CSharpFar.Core.FileMasks;
@@ -46,13 +45,12 @@ internal sealed record FileOperationServiceDependencies
 
 public sealed partial class FileOperationService : IFileOperationService, IFileOperationPlanBuilder
 {
-    private const int CopyBufferSize = 1024 * 1024;
+    private const int CopyBufferSize = LocalCopyTransfer.BufferSize;
     private static readonly char[] LocalPathSeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
-    private static readonly TimeSpan ReliableCopyRetryDelay = TimeSpan.FromSeconds(1);
-    private const int ReliableCopyRetryCount = 20;
     private readonly IFilePanelSourceRegistry _sources;
     private readonly FileOperationServiceDependencies _dependencies;
     private readonly IFileSystemPlatformOperations _platformOperations;
+    private readonly LocalCopyTransfer _localTransfer;
 
     public bool SupportsRecycleBin => _platformOperations.SupportsRecycleBin;
 
@@ -91,6 +89,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         _sources = sources ?? new FilePanelSourceRegistry([new LocalFilePanelSource(new FileSystemService())]);
         _platformOperations = platformOperations;
         _dependencies = dependencies;
+        _localTransfer = new LocalCopyTransfer(dependencies, platformOperations);
     }
 
     public async Task<FileOperationResult> ExecuteAsync(
@@ -105,7 +104,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             request.Sources.Select(location => location.SourceId)
                 .Append(request.Destination?.SourceId ?? PanelSourceId.Local).ToArray());
 
-        var state = new OperationState(request.Kind, progress, request.PauseController);
+        var state = new FileOperationState(request.Kind, progress, request.PauseController);
 
         try
         {
@@ -255,7 +254,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
     private async Task ExecuteProviderOperationAsync(
         FileOperationRequest request,
         IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken)
     {
         switch (request.Kind)
@@ -280,7 +279,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
     private async Task<CopyOutcome> CopyProviderAsync(
         FileOperationRequest request,
         IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken,
         bool useLocalStrategy = false,
         string? rootTarget = null,
@@ -341,7 +340,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         IFilePanelSource destinationSource,
         FileOperationOptions options,
         IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken,
         MoveCopyReceipts? receipts = null,
         bool useLocalStrategy = false)
@@ -368,7 +367,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         IFilePanelSource destinationSource,
         FileOperationOptions options,
         IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken,
         MoveCopyReceipts? receipts = null,
         bool useLocalStrategy = false)
@@ -545,7 +544,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         ProviderOperationPlanItem item,
         FileOperationOptions options,
         IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken,
         MoveCopyReceipts? receipts,
         LocalMoveIdentity? localIdentity)
@@ -581,7 +580,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             }
 
             return await CopyFileContentsAsync(
-                file, target, options, conflictResolver, state, cancellationToken,
+                file, target, options, state, cancellationToken,
                 receipts, item.Item!, localIdentity)
                 .ConfigureAwait(false);
         }
@@ -606,7 +605,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
 
     private async Task CreateProviderDirectoryAsync(
         FileOperationRequest request,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken)
     {
         var destination = RequireDestinationLocation(request);
@@ -640,7 +639,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
     }
 
     // Move fallbacks and staged replacements reuse the same tree executor as F5 copy.
-    private static void CreateDirectory(FileOperationRequest request, OperationState state, CancellationToken cancellationToken)
+    private static void CreateDirectory(FileOperationRequest request, FileOperationState state, CancellationToken cancellationToken)
     {
         string path = RequireDestination(request);
         cancellationToken.ThrowIfCancellationRequested();
@@ -658,7 +657,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         CopyFilePlanItem file,
         FileOperationOptions options,
         IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken)
     {
         string destinationPath = file.DestinationPath;
@@ -677,7 +676,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                 case ConflictDecisionMode.Overwrite:
                     if (Directory.Exists(destinationPath))
                         throw new IOException("Cannot overwrite a directory with a file.");
-                    return new CopyDestination(destinationPath, CopyDestinationAction.CreateOrOverwrite, ExpectedDestination: snapshot);
+                    return new CopyDestination(destinationPath, ExpectedDestination: snapshot);
                 case ConflictDecisionMode.Skip:
                     state.SkippedCount++;
                     state.CompleteItem();
@@ -690,7 +689,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
                 case ConflictDecisionMode.OnlyNewer:
                     if (File.Exists(destinationPath) && IsSourceNewer(file.SourcePath, destinationPath))
                     {
-                        return new CopyDestination(destinationPath, CopyDestinationAction.CreateOrOverwrite, ExpectedDestination: snapshot);
+                        return new CopyDestination(destinationPath, ExpectedDestination: snapshot);
                     }
                     state.SkippedCount++;
                     state.CompleteItem();
@@ -704,124 +703,21 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             }
         }
 
-        return new CopyDestination(destinationPath, CopyDestinationAction.CreateOrOverwrite);
-    }
-
-    private CopyDestination? TryResolveTailValidatedResume(
-        CopyFilePlanItem file,
-        string destinationPath,
-        FileOperationOptions options,
-        OperationState state,
-        CancellationToken cancellationToken,
-        out CopyResumePlan? sourceReadFailure)
-    {
-        sourceReadFailure = null;
-
-        if (!File.Exists(destinationPath) || Directory.Exists(destinationPath))
-            return null;
-
-        if (IsReparsePoint(file.SourcePath) && options.SymlinkMode == SymlinkCopyMode.CopyLink)
-            return null;
-
-        long destinationLength;
-        try
-        {
-            destinationLength = new FileInfo(destinationPath).Length;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return null;
-        }
-
-        if (destinationLength >= file.Size)
-            return null;
-
-        state.ReportValidation(
-            file.SourcePath,
-            destinationPath,
-            file.Size,
-            "Validating partial file...",
-            resumeOffset: null,
-            rollbackBytes: null);
-
-        var snapshot = new CopyResumeSourceSnapshot(file.Size, file.LastWriteTimeUtc);
-        CopyResumePlan plan = _dependencies.AnalyzeResume(file.SourcePath, destinationPath, snapshot, cancellationToken);
-        if (plan.Kind != CopyResumePlanKind.CanResume)
-        {
-            if (plan.ReadFailureSide == CopyResumeReadFailureSide.Source)
-            {
-                sourceReadFailure = plan;
-                return null;
-            }
-
-            state.ReportValidation(
-                file.SourcePath,
-                destinationPath,
-                file.Size,
-                "Tail mismatch detected",
-                resumeOffset: null,
-                rollbackBytes: null);
-            return null;
-        }
-
-        string status = plan.RollbackBytes > 0
-            ? "Tail mismatch detected"
-            : "Tail validation passed";
-        state.ReportValidation(
-            file.SourcePath,
-            destinationPath,
-            file.Size,
-            status,
-            plan.SafeResumeOffset,
-            plan.RollbackBytes);
-
-        return new CopyDestination(
-            destinationPath,
-            CopyDestinationAction.ResumeWithTailValidation,
-            plan.SafeResumeOffset,
-            plan.RollbackBytes);
-    }
-
-    private async Task WaitForReliableRetryAsync(
-        CopyFilePlanItem file,
-        string destinationPath,
-        OperationState state,
-        string failureKind,
-        string reason,
-        CancellationToken cancellationToken)
-    {
-        string status = string.IsNullOrWhiteSpace(reason)
-            ? $"{failureKind}; retrying..."
-            : $"{failureKind}; retrying. {reason}";
-        state.ReportValidation(
-            file.SourcePath,
-            destinationPath,
-            file.Size,
-            status,
-            resumeOffset: null,
-            rollbackBytes: null);
-
-        await _dependencies.DelayAsync(ReliableCopyRetryDelay, cancellationToken).ConfigureAwait(false);
+        return new CopyDestination(destinationPath);
     }
 
     private async Task<bool> CopyFileContentsAsync(
         CopyFilePlanItem file,
         CopyDestination initialTarget,
         FileOperationOptions options,
-        IFileOperationConflictResolver conflictResolver,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken,
         MoveCopyReceipts? receipts,
         FilePanelItem observedSource,
         LocalMoveIdentity? localIdentity)
     {
-        bool retry = options.CopyMode == CopyMode.Reliable;
-        bool wrap = retry || options.CopyMode == CopyMode.FastSalvage;
         string destination = initialTarget.Path;
         string staging = SafeLocalFilePublisher.CreateStagingPath(destination);
-        CopyDestination target = new(staging, CopyDestinationAction.CreateOrOverwrite);
-        long accounted = 0;
-        int attempts = 0;
         state.Report(file.SourcePath, destination, 0, file.Size);
         bool owned = false;
         try
@@ -829,28 +725,9 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             // Reserve this path exclusively before any retry can truncate it.
             using (var reservation = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 owned = true;
-            while (true)
-            {
-                try
-                {
-                    await CopyFileAttemptAsync(file, target, CurrentBytesForTarget(target),
-                        wrap, Account, state, destination, cancellationToken).ConfigureAwait(false);
-                    break;
-                }
-                catch (CopyRetryableIOException ex) when (retry && attempts < ReliableCopyRetryCount)
-                {
-                    attempts++;
-                    await WaitForReliableRetryAsync(file, destination, state,
-                        ex.FailureKind, ex.InnerException?.Message ?? ex.Message, cancellationToken)
-                        .ConfigureAwait(false);
-                    // Only an operation-owned staging file may be resumed.
-                    target = TryResolveTailValidatedResume(file, staging, options, state,
-                        cancellationToken, out _) ??
-                        new CopyDestination(staging, CopyDestinationAction.CreateOrOverwrite);
-                    Account(CurrentBytesForTarget(target));
-                    state.Report(file.SourcePath, destination, CurrentBytesForTarget(target), file.Size);
-                }
-            }
+            await _localTransfer.CopyToStagingAsync(file.SourcePath,
+                new CopyResumeSourceSnapshot(file.Size, file.LastWriteTimeUtc), staging,
+                destination, options, state, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (new FileInfo(staging).Length != file.Size)
                 throw new IOException($"Incomplete copy from '{file.SourcePath}' to '{destination}'.");
@@ -881,180 +758,12 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             throw;
         }
 
-        void Account(long current)
-        {
-            long delta = current - accounted;
-            if (delta != 0) state.AddBytes(delta);
-            accounted = current;
-        }
     }
-
-    private async Task<CopyAttemptResult> CopyFileAttemptAsync(
-        CopyFilePlanItem file,
-        CopyDestination copyTarget,
-        long startOffset,
-        bool wrapSourceReadFailures,
-        Action<long> accountCurrentBytes,
-        OperationState state,
-        string publishedDestination,
-        CancellationToken cancellationToken)
-    {
-        FileInfo sourceInfo;
-        FileAttributes sourceAttributes;
-        try
-        {
-            sourceInfo = new FileInfo(file.SourcePath);
-            sourceAttributes = sourceInfo.Attributes;
-        }
-        catch (Exception ex) when (wrapSourceReadFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Read failed", ex);
-        }
-
-        await using Stream source = OpenFileStream(
-            file.SourcePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            FileOptions.Asynchronous | FileOptions.SequentialScan,
-            wrapSourceReadFailures);
-
-        await using Stream destination = OpenDestinationStream(
-            copyTarget.Path,
-            copyTarget.Action == CopyDestinationAction.ResumeWithTailValidation
-                ? FileMode.Open
-                : FileMode.Create,
-            copyTarget.Action == CopyDestinationAction.ResumeWithTailValidation
-                ? FileAccess.ReadWrite
-                : FileAccess.Write,
-            FileShare.None,
-            FileOptions.Asynchronous | FileOptions.SequentialScan,
-            wrapSourceReadFailures);
-
-        if (copyTarget.Action == CopyDestinationAction.ResumeWithTailValidation)
-        {
-            destination.SetLength(copyTarget.ResumeOffset);
-            SeekSource(source, copyTarget.ResumeOffset, wrapSourceReadFailures);
-            destination.Seek(copyTarget.ResumeOffset, SeekOrigin.Begin);
-        }
-
-        byte[] buffer = new byte[CopyBufferSize];
-        long currentBytes = startOffset;
-        while (true)
-        {
-            state.WaitIfPaused(cancellationToken);
-            int read = await ReadFromSourceAsync(source, buffer, wrapSourceReadFailures, cancellationToken)
-                .ConfigureAwait(false);
-            if (read == 0)
-                break;
-
-            await WriteToDestinationAsync(destination, buffer, read, wrapSourceReadFailures, cancellationToken)
-                .ConfigureAwait(false);
-            currentBytes += read;
-            accountCurrentBytes(currentBytes);
-            state.Report(file.SourcePath, publishedDestination, currentBytes, file.Size);
-        }
-
-        try { await destination.FlushAsync(cancellationToken).ConfigureAwait(false); }
-        catch (Exception ex) when (wrapSourceReadFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Write failed", ex);
-        }
-        return new CopyAttemptResult(sourceInfo, sourceAttributes);
-    }
-
-    private Stream OpenFileStream(
-        string path,
-        FileMode mode,
-        FileAccess access,
-        FileShare share,
-        FileOptions options,
-        bool wrapSourceReadFailures)
-    {
-        try
-        {
-            return _dependencies.OpenFileStream(path, mode, access, share, CopyBufferSize, options);
-        }
-        catch (Exception ex) when (wrapSourceReadFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Read failed", ex);
-        }
-    }
-
-    private Stream OpenDestinationStream(
-        string path,
-        FileMode mode,
-        FileAccess access,
-        FileShare share,
-        FileOptions options,
-        bool wrapFailures)
-    {
-        try
-        {
-            return _dependencies.OpenFileStream(path, mode, access, share, CopyBufferSize, options);
-        }
-        catch (Exception ex) when (wrapFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Write failed", ex);
-        }
-    }
-
-    private static async Task<int> ReadFromSourceAsync(
-        Stream source,
-        byte[] buffer,
-        bool wrapSourceReadFailures,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await source.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (wrapSourceReadFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Read failed", ex);
-        }
-    }
-
-    private static async Task WriteToDestinationAsync(
-        Stream destination,
-        byte[] buffer,
-        int count,
-        bool wrapFailures,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (wrapFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Write failed", ex);
-        }
-    }
-
-    private static void SeekSource(Stream source, long offset, bool wrapSourceReadFailures)
-    {
-        try
-        {
-            source.Seek(offset, SeekOrigin.Begin);
-        }
-        catch (Exception ex) when (wrapSourceReadFailures && IsFileAccessException(ex))
-        {
-            throw new CopyRetryableIOException("Read failed", ex);
-        }
-    }
-
-    private static long CurrentBytesForTarget(CopyDestination copyTarget) =>
-        copyTarget.Action == CopyDestinationAction.ResumeWithTailValidation
-            ? copyTarget.ResumeOffset
-            : 0;
 
     private void PreserveDirectoryTargetsMetadata(
         IReadOnlyList<CopyDirectoryPlanItem> directories,
         FileOperationOptions options,
-        OperationState state,
+        FileOperationState state,
         CancellationToken cancellationToken)
     {
         for (int i = directories.Count - 1; i >= 0; i--)
@@ -1069,7 +778,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         string sourcePath,
         CopyDestination target,
         FileOperationOptions options,
-        OperationState state)
+        FileOperationState state)
     {
         string destinationPath = target.Path;
         if (options.SymlinkMode == SymlinkCopyMode.CopyTargetContents)
@@ -1168,7 +877,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
     private static void CleanupPartialDestination(
         string destinationPath,
         FileOperationOptions options,
-        OperationState state)
+        FileOperationState state)
     {
         if (string.IsNullOrWhiteSpace(destinationPath) || !SafeLocalFilePublisher.PathExists(destinationPath))
             return;
@@ -1196,9 +905,6 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
             resumeOffset: null,
             rollbackBytes: null);
     }
-
-    private static bool IsFileAccessException(Exception ex) =>
-        ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
     private static string GeneratePartialName(string destinationPath)
     {
@@ -1277,7 +983,7 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         FileOperationOptions options,
         bool useDestinationTemplate,
         CancellationToken cancellationToken,
-        OperationState? state = null,
+        FileOperationState? state = null,
         string? rootTarget = null) =>
         new FileCopyPlanBuilder(_sources, ValidateProviderPlanCollisions)
             .BuildAsync(sources, destination, options, useDestinationTemplate,
@@ -1393,8 +1099,6 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
         public string DestinationPath => Mapping.Destination.SourcePath;
     }
 
-    private sealed record CopyAttemptResult(FileInfo SourceInfo, FileAttributes SourceAttributes);
-
     private sealed record CopyDirectoryPlanItem(FileOperationPlanItem Mapping)
     {
         public CopyDirectoryPlanItem(string source, string target)
@@ -1406,233 +1110,12 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
 
     private readonly record struct CopyOutcome(bool CopiedSomething, bool Completed, MoveCopyReceipts? Receipts);
 
-    private enum CopyDestinationAction
-    {
-        CreateOrOverwrite,
-        ResumeWithTailValidation,
-    }
-
-    private readonly record struct CopyDestination(
-        string Path,
-        CopyDestinationAction Action,
-        long ResumeOffset = 0,
-        long ResumeRollbackBytes = 0,
+    private readonly record struct CopyDestination(string Path,
         SafeLocalFilePublisher.DestinationSnapshot? ExpectedDestination = null)
     {
-        public static CopyDestination Skip { get; } = new(string.Empty, CopyDestinationAction.CreateOrOverwrite);
+        public static CopyDestination Skip { get; } = new(string.Empty);
     }
 
-    private sealed class CopyRetryableIOException : IOException
-    {
-        public CopyRetryableIOException(string failureKind, Exception innerException)
-            : base(innerException.Message, innerException)
-        {
-            FailureKind = failureKind;
-        }
 
-        public string FailureKind { get; }
-    }
 
-    private sealed class OperationState : IFileOperationErrorSink
-    {
-        private readonly FileOperationKind _kind;
-        private readonly IProgress<FileOperationProgress>? _progress;
-        private readonly IFileOperationPauseController? _pauseController;
-        private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
-        private readonly Stopwatch _progressStopwatch = new();
-        private long _totalBytes;
-        private int _totalItems;
-        private long _bytesProcessed;
-        private int _itemsDone;
-        private int _foldersDone;
-
-        public OperationState(
-            FileOperationKind kind,
-            IProgress<FileOperationProgress>? progress,
-            IFileOperationPauseController? pauseController)
-        {
-            _kind = kind;
-            _progress = progress;
-            _pauseController = pauseController;
-        }
-
-        public void WaitIfPaused(CancellationToken cancellationToken) =>
-            _pauseController?.WaitIfPaused(cancellationToken);
-
-        public int CopiedCount { get; set; }
-        public int MovedCount { get; set; }
-        public int DeletedCount { get; set; }
-        public int CreatedDirectoryCount { get; set; }
-        public int SkippedCount { get; set; }
-        public bool Cancelled { get; set; }
-        public bool PartiallyMoved { get; set; }
-        public bool PublicationUnknown { get; set; }
-        public FileConflictDecisionPolicy Conflicts { get; } = new();
-        public List<FileOperationItemError> Errors { get; } = [];
-        public List<FileOperationItemError> Warnings { get; } = [];
-        public void AddWarning(string path, string message) => Warnings.Add(new FileOperationItemError { Path = path, Message = message });
-
-        public void SetTotals(long totalBytes, int totalItems)
-        {
-            _totalBytes = totalBytes;
-            _totalItems = totalItems;
-        }
-
-        public void StartProgressTimer()
-        {
-            if (!_progressStopwatch.IsRunning)
-                _progressStopwatch.Start();
-        }
-
-        public void AddBytes(long bytes) => _bytesProcessed += bytes;
-
-        public void CompleteItem() => _itemsDone++;
-
-        public void CompleteFolder() => _foldersDone++;
-
-        public void AddError(string path, string message)
-        {
-            Errors.Add(new FileOperationItemError { Path = path, Message = message });
-        }
-
-        public void ReportScanning(string currentPath, int fileCount, int folderCount, long byteCount)
-        {
-            _progress?.Report(new FileOperationProgress
-            {
-                Kind = _kind,
-                Phase = FileOperationPhase.Scanning,
-                CurrentPath = currentPath,
-                CurrentBytesDone = 0,
-                CurrentBytesTotal = 0,
-                TotalBytesDone = byteCount,
-                TotalBytesTotal = 0,
-                ItemsDone = fileCount,
-                ItemsTotal = 0,
-                FoldersDone = folderCount,
-                BytesPerSecond = 0,
-                TimeRemaining = null,
-                Elapsed = _stopwatch.Elapsed,
-            });
-        }
-
-        public void ReportValidation(
-            string currentPath,
-            string currentDestinationPath,
-            long currentBytesTotal,
-            string statusMessage,
-            long? resumeOffset,
-            long? rollbackBytes)
-        {
-            long acceptedBytes = resumeOffset.GetValueOrDefault();
-            _progress?.Report(new FileOperationProgress
-            {
-                Kind = _kind,
-                Phase = FileOperationPhase.Validating,
-                CurrentPath = currentPath,
-                CurrentDestinationPath = currentDestinationPath,
-                StatusMessage = statusMessage,
-                CurrentBytesDone = acceptedBytes,
-                CurrentBytesTotal = currentBytesTotal,
-                TotalBytesDone = _bytesProcessed + acceptedBytes,
-                TotalBytesTotal = _totalBytes,
-                ResumeOffset = resumeOffset,
-                ResumeRollbackBytes = rollbackBytes,
-                ItemsDone = _itemsDone,
-                ItemsTotal = _totalItems,
-                FoldersDone = _foldersDone,
-                BytesPerSecond = 0,
-                TimeRemaining = null,
-                Elapsed = _progressStopwatch.Elapsed,
-            });
-        }
-
-        public void ReportDeleting(string currentPath, long currentBytesDone, long currentBytesTotal)
-        {
-            double seconds = Math.Max(_progressStopwatch.Elapsed.TotalSeconds, 0.001);
-            double speed = _bytesProcessed / seconds;
-            TimeSpan? remaining = speed <= 0 || _totalBytes <= _bytesProcessed
-                ? null
-                : TimeSpan.FromSeconds((_totalBytes - _bytesProcessed) / speed);
-
-            _progress?.Report(new FileOperationProgress
-            {
-                Kind = _kind,
-                Phase = FileOperationPhase.Deleting,
-                CurrentPath = currentPath,
-                StatusMessage = "Deleting the file",
-                CurrentBytesDone = currentBytesDone,
-                CurrentBytesTotal = currentBytesTotal,
-                TotalBytesDone = _bytesProcessed,
-                TotalBytesTotal = _totalBytes,
-                ItemsDone = _itemsDone,
-                ItemsTotal = _totalItems,
-                FoldersDone = _foldersDone,
-                BytesPerSecond = speed,
-                TimeRemaining = remaining,
-                Elapsed = _progressStopwatch.Elapsed,
-            });
-        }
-
-        public void Report(string currentPath, string? currentDestinationPath, long currentBytesDone, long currentBytesTotal)
-        {
-            double seconds = Math.Max(_progressStopwatch.Elapsed.TotalSeconds, 0.001);
-            double speed = _bytesProcessed / seconds;
-            TimeSpan? remaining = speed <= 0 || _totalBytes <= _bytesProcessed
-                ? null
-                : TimeSpan.FromSeconds((_totalBytes - _bytesProcessed) / speed);
-
-            _progress?.Report(new FileOperationProgress
-            {
-                Kind = _kind,
-                Phase = FileOperationPhase.Copying,
-                CurrentPath = currentPath,
-                CurrentDestinationPath = currentDestinationPath,
-                CurrentBytesDone = currentBytesDone,
-                CurrentBytesTotal = currentBytesTotal,
-                TotalBytesDone = _bytesProcessed,
-                TotalBytesTotal = _totalBytes,
-                ItemsDone = _itemsDone,
-                ItemsTotal = _totalItems,
-                FoldersDone = _foldersDone,
-                BytesPerSecond = speed,
-                TimeRemaining = remaining,
-                Elapsed = _progressStopwatch.Elapsed,
-            });
-        }
-
-        public void ReportCommitting(string destinationPath)
-        {
-            _progress?.Report(new FileOperationProgress
-            {
-                Kind = _kind,
-                Phase = FileOperationPhase.Committing,
-                CurrentPath = destinationPath,
-                StatusMessage = "Committing changes",
-                TotalBytesDone = _bytesProcessed,
-                TotalBytesTotal = _totalBytes,
-                ItemsDone = _itemsDone,
-                ItemsTotal = _totalItems,
-                FoldersDone = _foldersDone,
-                Elapsed = _progressStopwatch.Elapsed,
-            });
-        }
-
-        public FileOperationResult ToResult() =>
-            new()
-            {
-                Kind = _kind,
-                CopiedCount = CopiedCount,
-                MovedCount = MovedCount,
-                DeletedCount = DeletedCount,
-                CreatedDirectoryCount = CreatedDirectoryCount,
-                SkippedCount = SkippedCount,
-                Cancelled = Cancelled,
-                PartiallyMoved = PartiallyMoved,
-                PublicationUnknown = PublicationUnknown,
-                BytesProcessed = _bytesProcessed,
-                TotalBytes = _totalBytes,
-                Errors = Errors,
-                Warnings = Warnings,
-            };
-    }
 }
