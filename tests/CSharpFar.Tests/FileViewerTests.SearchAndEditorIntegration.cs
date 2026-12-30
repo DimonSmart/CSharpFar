@@ -69,8 +69,10 @@ public partial class FileViewerTests
         Assert.Equal("enginehit", match.MatchedText);
     }
 
-    [Fact]
-    public void Show_CtrlCCopiesCurrentSearchMatch()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Show_CtrlOrCommandCCopiesCurrentSearchMatch(bool command)
     {
         string path = Write("find-copy.txt", "alpha copytoken omega", new UTF8Encoding(false));
         var driver = new FakeConsoleDriver(width: 80, height: 12);
@@ -88,7 +90,10 @@ public partial class FileViewerTests
             }
             else if (stage == 1 && writes.Contains("FIND", StringComparison.Ordinal))
             {
-                current.EnqueueKey(Key(ConsoleKey.C, control: true));
+                if (command)
+                    current.EnqueueInput(new KeyConsoleInputEvent(Key(ConsoleKey.C)) { ExtendedModifiers = TerminalExtendedModifiers.Super });
+                else
+                    current.EnqueueKey(Key(ConsoleKey.C, control: true));
                 current.EnqueueKey(Key(ConsoleKey.F10));
                 stage = 2;
                 return;

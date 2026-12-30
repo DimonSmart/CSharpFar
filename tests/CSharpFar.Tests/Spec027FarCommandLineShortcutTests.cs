@@ -207,20 +207,61 @@ public sealed class Spec027FarCommandLineShortcutTests : IDisposable
         Assert.Equal(1, GetCommandLine(app).CursorPosition);
     }
 
-    [Fact]
-    public void Run_ControlVPastesMultilineTextWithNormalizedLineEndings()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_ControlOrCommandVPastesMultilineTextWithNormalizedLineEndings(bool command)
     {
         var driver = new FakeConsoleDriver(width: 100, height: 12);
-        driver.EnqueueKey(Key(ConsoleKey.V, keyChar: '\u0016', control: true));
+        EnqueueClipboardKey(driver, ConsoleKey.V, command);
         driver.EnqueueKey(Key(ConsoleKey.F10));
-        var clipboard = new FakeTextClipboard { Text = "one\r\ntwo\rthree\nfour" };
+        string longLine = new string('а', 700);
+        var clipboard = new FakeTextClipboard { Text = "one\r\ntwo\rthree\n" + longLine };
 
         var app = CreateApp(CreateFileSystem(), driver, new InMemoryHistoryStore(), clipboard: clipboard);
         app.Run();
 
         CommandLineState commandLine = GetCommandLine(app);
-        Assert.Equal("one\ntwo\nthree\nfour", commandLine.Text);
+        Assert.Equal("one\ntwo\nthree\n" + longLine, commandLine.Text);
         Assert.Equal(commandLine.Text.Length, commandLine.CursorPosition);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_ControlOrCommandCCopiesSelectedCommandLine(bool command)
+    {
+        var driver = new FakeConsoleDriver(width: 100, height: 12);
+        EnqueueText(driver, "alpha beta");
+        driver.EnqueueKey(Key(ConsoleKey.A, control: true));
+        EnqueueClipboardKey(driver, ConsoleKey.C, command);
+        driver.EnqueueKey(Key(ConsoleKey.F10));
+        var clipboard = new FakeTextClipboard();
+        var app = CreateApp(CreateFileSystem(), driver, new InMemoryHistoryStore(), clipboard: clipboard);
+        app.Run();
+
+        Assert.Equal("alpha beta", clipboard.Text);
+        Assert.Equal("alpha beta", GetCommandLine(app).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_CommandXDeletesSelectionOnlyAfterClipboardWriteSucceeds(bool failSet)
+    {
+        var driver = new FakeConsoleDriver(width: 100, height: 12);
+        EnqueueText(driver, "alpha beta");
+        driver.EnqueueKey(Key(ConsoleKey.A, control: true));
+        EnqueueClipboardKey(driver, ConsoleKey.X, command: true);
+        driver.EnqueueKey(Key(ConsoleKey.F10));
+        var clipboard = new FakeTextClipboard { FailSet = failSet, Text = "previous" };
+        var app = CreateApp(CreateFileSystem(), driver, new InMemoryHistoryStore(), clipboard: clipboard);
+        app.Run();
+
+        Assert.Equal(failSet ? "alpha beta" : "", GetCommandLine(app).Text);
+        Assert.Equal(failSet ? "previous" : "alpha beta", clipboard.Text);
+        if (failSet)
+            Assert.Equal("alpha beta", GetCommandLine(app).SelectedText);
     }
 
     [Fact]
@@ -340,8 +381,17 @@ public sealed class Spec027FarCommandLineShortcutTests : IDisposable
         bool shift = false) =>
         new(keyChar, key, shift, alt: false, control);
 
+    private static void EnqueueClipboardKey(FakeConsoleDriver driver, ConsoleKey key, bool command)
+    {
+        if (command)
+            driver.EnqueueInput(new KeyConsoleInputEvent(Key(key)) { ExtendedModifiers = TerminalExtendedModifiers.Super });
+        else
+            driver.EnqueueKey(Key(key, keyChar: (char)(key - ConsoleKey.A + 1), control: true));
+    }
+
     private sealed class FakeTextClipboard : ITextClipboard
     {
+        public bool FailSet { get; init; }
         public string? Text { get; set; }
 
         public bool TryGetText(out string text)
@@ -352,6 +402,8 @@ public sealed class Spec027FarCommandLineShortcutTests : IDisposable
 
         public bool TrySetText(string text)
         {
+            if (FailSet)
+                return false;
             Text = text;
             return true;
         }

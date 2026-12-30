@@ -231,9 +231,11 @@ final class CSharpFarDesktopHost: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     // CSI-u Super=9, Super+Shift=10; never substitute Control globally.
-    private func sendTextShortcut(_ scalar: Unicode.Scalar, shift: Bool = false) {
+    private func sendTextShortcut(_ scalar: Unicode.Scalar, shift: Bool = false,
+                                  allowTerminalSelection: Bool = false) {
         guard let terminal, terminal.process.running,
-              !hasForegroundChild(terminal), !terminal.selectionActive else { return }
+              !hasForegroundChild(terminal),
+              allowTerminalSelection || !terminal.selectionActive else { return }
         let packet = Array("\u{001B}[\(scalar.value);\(shift ? 10 : 9)u".utf8)
         terminal.process.send(data: packet[...])
     }
@@ -248,7 +250,14 @@ final class CSharpFarDesktopHost: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     @objc private func pasteClipboard(_ sender: Any?) {
-        terminal?.paste(sender ?? self)
+        guard let terminal, terminal.process.running else { return }
+        if hasForegroundChild(terminal) {
+            terminal.paste(sender ?? self)
+        } else {
+            // Far's focused text owner reads the real clipboard in one operation,
+            // preserving multiline and long text. SwiftTerm's paste remains for child commands.
+            sendTextShortcut("v", allowTerminalSelection: true)
+        }
     }
 
     @objc private func cutSelection(_ sender: Any?) { sendTextShortcut("x") }
