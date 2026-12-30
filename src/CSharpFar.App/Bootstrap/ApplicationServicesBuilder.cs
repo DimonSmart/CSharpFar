@@ -278,10 +278,25 @@ internal static class ApplicationServicesBuilder
             panelQuickSearch,
             () => effectiveSettings.Panels.Options);
         var callbacks = new ApplicationServiceCallbacks();
+        var commandNavigation = CommandServicesFactory.CreateNavigation(effectiveHistory, session);
+        var commandCompletionController = commandNavigation.CommandCompletionController;
+        var commandHistoryNavigator = commandNavigation.CommandHistoryNavigator;
+        var commandLineInput = new CommandLineInputController(
+            session.CommandLine,
+            effectiveClipboard,
+            commandHistoryNavigator,
+            commandCompletionController,
+            () => session.Ui.LastRenderViewport?.Size ?? screen.GetSize());
         var keyboardInputContext = new KeyboardInputContext
         {
             PanelController = controller,
             CommandLine = session.CommandLine.State,
+            CopyCommandLineSelection = commandLineInput.CopySelection,
+            PasteTextIntoCommandLine = _ => commandLineInput.Paste(),
+            OnCommandLineTextEdited = commandLineInput.TextEdited,
+            BrowseCommandHistory = commandLineInput.BrowseHistory,
+            HideCommandCompletion = commandLineInput.HideCompletion,
+            ResetCommandHistoryNavigation = commandLineInput.ResetHistory,
             SetActiveSide = panelWorkspace.SetActiveSide,
             LeftPanel = () => session.Panels.Left,
             RightPanel = () => session.Panels.Right,
@@ -299,9 +314,6 @@ internal static class ApplicationServicesBuilder
             functionKeyBindingProvider.GetBindings());
         var menuLayoutService = new MenuLayoutService(shortcutTextProvider);
         var highlightState = new FileHighlightState(FileHighlightServiceFactory.Create(effectiveSettings));
-        var commandNavigation = CommandServicesFactory.CreateNavigation(effectiveHistory, session);
-        var commandCompletionController = commandNavigation.CommandCompletionController;
-        var commandHistoryNavigator = commandNavigation.CommandHistoryNavigator;
         var pendingMenuCommands = new PendingMenuCommandQueue();
         var autoRefresh = new PanelAutoRefreshService(
             changeWatcher,
@@ -343,6 +355,8 @@ internal static class ApplicationServicesBuilder
         {
             PanelController = controller,
             CommandLine = session.CommandLine.State,
+            PasteTextIntoCommandLine = commandLineInput.Paste,
+            ResetCommandHistoryNavigation = commandLineInput.ResetHistory,
             Ui = session.Ui,
             Mouse = session.Mouse,
             PanelOptions = () => effectiveSettings.Panels.Options,
@@ -388,12 +402,12 @@ internal static class ApplicationServicesBuilder
         var commandCompletionLayer = new CommandCompletionLayer(
             rendering.RenderContext,
             commandCompletionController,
-            temporarily => commandCompletionController.Hide(temporarily),
-            commandHistoryNavigator.Reset);
+            commandLineInput.HideCompletion,
+            commandLineInput.ResetHistory);
         var panelQuickSearchLayer = new PanelQuickSearchLayer(
             rendering.RenderContext,
-            temporarily => commandCompletionController.Hide(temporarily),
-            commandHistoryNavigator.Reset);
+            commandLineInput.HideCompletion,
+            commandLineInput.ResetHistory);
         var topMenu = new TopMenu(
             () => session.App.WorkspaceMode == ApplicationWorkspaceMode.Panels,
             () => rendering.RenderContext.BuildMenuDefinition(),
@@ -671,7 +685,7 @@ internal static class ApplicationServicesBuilder
             {
                 Screen = screen,
                 PanelController = controller,
-                CommandHistoryNavigator = commandHistoryNavigator,
+                CommandLineInput = commandLineInput,
                 CommandCompletionController = commandCompletionController,
                 CommandLineCommandExecutor = commandServices.CommandLineCommandExecutor,
                 ExternalConsoleCommandRunner = commandServices.ExternalConsoleCommandRunner,
@@ -682,7 +696,6 @@ internal static class ApplicationServicesBuilder
                 UserMenu = effectiveUserMenu,
                 DrainUiActions = pluginUiActions.Drain,
                 Settings = effectiveSettings,
-                Clipboard = effectiveClipboard,
                 Session = session,
                 MenuProvider = menuProvider,
                 Callbacks = callbacks,

@@ -262,12 +262,12 @@ public sealed class ApplicationUiLayerScopeTests
             var commandCompletionLayer = new CommandCompletionLayer(
                 services.RenderContext,
                 services.CommandCompletionController,
-                temporarily => services.CommandCompletionController.Hide(temporarily),
-                services.CommandHistoryNavigator.Reset);
+                services.CommandLineInput.HideCompletion,
+                services.CommandLineInput.ResetHistory);
             var panelQuickSearchLayer = new PanelQuickSearchLayer(
                 services.RenderContext,
-                temporarily => services.CommandCompletionController.Hide(temporarily),
-                services.CommandHistoryNavigator.Reset);
+                services.CommandLineInput.HideCompletion,
+                services.CommandLineInput.ResetHistory);
             var topMenuLayer = services.TopMenu;
 
             return new Fixture(
