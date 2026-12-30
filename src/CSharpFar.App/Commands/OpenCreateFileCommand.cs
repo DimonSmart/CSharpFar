@@ -115,15 +115,4 @@ internal sealed class OpenCreateFileCommand(PanelCommandTargetResolver targetRes
             ? path
             : Path.Combine(currentDirectory, path));
 
-    private static bool IsInCurrentLocalDirectory(string currentDirectory, string filePath)
-    {
-        string? directory = Path.GetDirectoryName(filePath);
-        if (directory is null)
-            return false;
-
-        return string.Equals(
-            Path.GetFullPath(currentDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            StringComparison.OrdinalIgnoreCase);
-    }
 }

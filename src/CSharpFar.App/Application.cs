@@ -341,8 +341,6 @@ public sealed class Application
 
     private void Render() => _composition.Render();
 
-    private void RenderCommandLineOnly() => _composition.Render();
-
     private bool SetFunctionKeyLayer(ConsoleModifiers modifiers)
     {
         var layer = FunctionKeyLayerResolver.ResolvePressedLayer(modifiers);
@@ -359,12 +357,6 @@ public sealed class Application
 
     private void ClosePanelQuickSearch() =>
         _panelQuickSearch.Close();
-
-    private void ClosePanelQuickSearchForPanel(PanelSide side)
-        => _panelQuickSearch.CloseForPanel(side);
-
-    private void ClosePanelQuickSearchForState(FilePanelState state) =>
-        _panelQuickSearch.CloseForState(state);
 
     // ── Ctrl+O ────────────────────────────────────────────────────────────────
 

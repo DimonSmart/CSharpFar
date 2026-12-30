@@ -910,20 +910,6 @@ public sealed class ScreenRenderer
     private static ScreenPresentationMode ReadPresentationMode() =>
         ScreenPresentationMode.Win32FrameBatch;
 
-    private string FormatPresentationReport()
-    {
-        var report = PresentationMetrics.CreateReport();
-        return $"render-presentation mode={_presentationMode} frames={report.Frames} " +
-               $"present-p50={report.PresentP50.TotalMilliseconds:F3}ms " +
-               $"present-p95={report.PresentP95.TotalMilliseconds:F3}ms " +
-               $"present-p99={report.PresentP99.TotalMilliseconds:F3}ms " +
-               $"frame-p50={report.FrameP50.TotalMilliseconds:F3}ms " +
-               $"frame-p95={report.FrameP95.TotalMilliseconds:F3}ms " +
-               $"frame-p99={report.FrameP99.TotalMilliseconds:F3}ms " +
-               $"output-calls/frame={report.OutputCallsPerFrame:F2} " +
-               $"allocations/frame={report.AllocatedBytesPerFrame:F0}B";
-    }
-
     private void InterruptFrame()
     {
         FrameWasInterrupted = true;

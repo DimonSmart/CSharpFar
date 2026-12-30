@@ -121,17 +121,6 @@ internal sealed partial class LargeFileViewer
         InvalidatePreparedRender();
     }
 
-    private void CancelPendingNavigation()
-    {
-        if (_pendingNavigation.Count == 0)
-            return;
-
-        _pendingNavigation.Clear();
-        _navigationRequestVersion++;
-        InvalidatePreparedRender();
-        _async.InvalidateState();
-    }
-
     private async Task ApplyNavigationRequestAsync(
         string sourcePath,
         IFileByteReader reader,

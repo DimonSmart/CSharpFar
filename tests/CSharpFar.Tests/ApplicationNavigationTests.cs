@@ -297,16 +297,6 @@ public sealed partial class ApplicationNavigationTests : IDisposable
         method.Invoke(app, []);
     }
 
-    private static void RenderCommandLineOnly(Application app)
-    {
-        var method = typeof(Application).GetMethod(
-            "RenderCommandLineOnly",
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("Application.RenderCommandLineOnly method not found.");
-
-        method.Invoke(app, []);
-    }
-
     private static void AssertOperationOrder(FakeConsoleDriver driver, params string[] expected)
     {
         int previous = -1;

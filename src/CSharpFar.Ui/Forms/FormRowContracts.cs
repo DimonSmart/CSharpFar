@@ -135,11 +135,3 @@ internal interface IFormCursorProvider
     bool TryGetCursor(FormRowRenderContext context, out FormCursorPlacement cursor);
 }
 
-internal static class FormCursorProviderExtensions
-{
-    internal static bool TryGetCursor(
-        this IFormCursorProvider provider,
-        FormRowRenderContext context,
-        out FormCursorPlacement cursor) => provider.TryGetCursor(context, out cursor);
-}
-

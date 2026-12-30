@@ -252,11 +252,6 @@ public sealed partial class ScrollableFormDialog
 
     private void RequestEnsureFocusVisible() => _ensureFocusedTargetVisibleOnNextRender = true;
 
-    private void EnsureFocusVisibleNow(int viewportRows)
-    {
-        ScrollTop = EnsureFocusedTargetVisible(ScrollTop, viewportRows, CurrentFocusedTarget);
-    }
-
     private int ClampScrollTop(int scrollTop, int viewportRows)
     {
         int clampedViewportRows = Math.Max(1, viewportRows);
