@@ -100,7 +100,7 @@ internal sealed class KittyKeyboardProtocolController : IDisposable
         protocol: _activeProfile != KittyKeyboardFlags.None ? "kitty" : "legacy-vt",
         supportStatus: _supportStatus,
         requested: _requested,
-        requestedFlags: _requested ? (int)ProductionFlags : 0,
+        requestedFlags: _requested ? (int)(ProductionFlags | KittyKeyboardFlags.ReportAlternateKeys) : 0,
         confirmedFlags: _confirmedFlags,
         isActive: _activeProfile != KittyKeyboardFlags.None,
         activeScreen: _activeProfile != KittyKeyboardFlags.None ? ScreenName(_screen) : null,
@@ -248,16 +248,18 @@ internal sealed class KittyKeyboardProtocolController : IDisposable
     private bool TryActivateProfile(KittyKeyboardFlags flags, out string reason)
     {
         reason = "";
+        // Alternate keys are optional metadata; older terminals may confirm only the required profile.
+        KittyKeyboardFlags requestedFlags = flags | KittyKeyboardFlags.ReportAlternateKeys;
         try
         {
-            _writeControl($"{Csi}>{(int)flags}u");
+            _writeControl($"{Csi}>{(int)requestedFlags}u");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // The writer did not report success. We cannot infer that a stack
             // entry exists, so issuing a blind pop would corrupt another owner.
             _stackStateUncertain = true;
-            reason = $"push {(int)flags} failed (stack state unknown): {ex.Message}";
+            reason = $"push {(int)requestedFlags} failed (stack state unknown): {ex.Message}";
             return false;
         }
 
@@ -269,7 +271,7 @@ internal sealed class KittyKeyboardProtocolController : IDisposable
             _confirmedFlags = confirmed;
             if (confirmed.HasValue && (confirmed.Value & (int)flags) == (int)flags)
             {
-                _activeProfile = flags;
+                _activeProfile = requestedFlags & (KittyKeyboardFlags)confirmed.Value;
                 return true;
             }
 

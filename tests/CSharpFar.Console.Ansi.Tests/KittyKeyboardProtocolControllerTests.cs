@@ -19,7 +19,7 @@ public sealed class KittyKeyboardProtocolControllerTests
 
         KeyboardProtocolSnapshot snapshot = controller.Snapshot;
         Assert.Equal("supported", snapshot.SupportStatus);
-        Assert.Equal(27, snapshot.RequestedFlags);
+        Assert.Equal(31, snapshot.RequestedFlags);
         Assert.Equal(27, snapshot.ConfirmedFlags);
         Assert.True(snapshot.IsActive);
         Assert.Equal("kitty", snapshot.Protocol);
@@ -28,7 +28,7 @@ public sealed class KittyKeyboardProtocolControllerTests
         Assert.True(snapshot.CanTrackStandaloneModifiers);
         Assert.Equal("main", snapshot.ActiveScreen);
         Assert.Contains("\x1b[?u\x1b[c", controls);
-        Assert.Contains("\x1b[>27u", controls);
+        Assert.Contains("\x1b[>31u", controls);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class KittyKeyboardProtocolControllerTests
         Assert.Equal("unsupported", snapshot.SupportStatus);
         Assert.False(snapshot.IsActive);
         Assert.Equal("legacy-vt", snapshot.Protocol);
-        Assert.DoesNotContain("\x1b[>27u", controls);
+        Assert.DoesNotContain("\x1b[>31u", controls);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class KittyKeyboardProtocolControllerTests
 
         int pop = controls.IndexOf("\x1b[<u");
         int screen = controls.IndexOf("ENTER_ALT_SCREEN");
-        int push = controls.IndexOf("\x1b[>27u");
+        int push = controls.IndexOf("\x1b[>31u");
         Assert.True(pop >= 0);
         Assert.True(pop < screen);
         Assert.True(screen < push);
@@ -142,7 +142,7 @@ public sealed class KittyKeyboardProtocolControllerTests
         controls.Clear();
         controller.CompleteScreenChange(alternate: true);
 
-        Assert.DoesNotContain("\x1b[>27u", controls);
+        Assert.DoesNotContain("\x1b[>31u", controls);
         Assert.False(controller.Snapshot.IsActive);
 
         controller.Resume();
@@ -184,16 +184,16 @@ public sealed class KittyKeyboardProtocolControllerTests
 
         controller.Resume();
 
-        Assert.Equal(27, controller.Snapshot.RequestedFlags);
+        Assert.Equal(31, controller.Snapshot.RequestedFlags);
         Assert.Equal(25, controller.Snapshot.ConfirmedFlags);
         Assert.Equal(25, controller.Snapshot.ActiveFlags);
         Assert.True(controller.Snapshot.IsActive);
         Assert.False(controller.Snapshot.CanTrackStandaloneModifiers);
         Assert.Contains("not confirmed", controller.Snapshot.FallbackReason);
-        Assert.Equal(1, writes.Count(w => w == "\x1b[>27u"));
-        Assert.Equal(1, writes.Count(w => w == "\x1b[>25u"));
+        Assert.Equal(1, writes.Count(w => w == "\x1b[>31u"));
+        Assert.Equal(1, writes.Count(w => w == "\x1b[>29u"));
         Assert.Equal(1, writes.Count(w => w == "\x1b[<u"));
-        Assert.True(writes.IndexOf("\x1b[<u") < writes.IndexOf("\x1b[>25u"));
+        Assert.True(writes.IndexOf("\x1b[<u") < writes.IndexOf("\x1b[>29u"));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class KittyKeyboardProtocolControllerTests
         controller.Resume();
 
         Assert.Equal(31, controller.Snapshot.ConfirmedFlags);
-        Assert.Equal(27, controller.Snapshot.ActiveFlags);
+        Assert.Equal(31, controller.Snapshot.ActiveFlags);
         Assert.True(controller.Snapshot.CanTrackStandaloneModifiers);
     }
 
@@ -217,7 +217,7 @@ public sealed class KittyKeyboardProtocolControllerTests
         using var controller = new KittyKeyboardProtocolController(input, sequence =>
         {
             writes.Add(sequence);
-            if (sequence == "\x1b[>27u")
+            if (sequence == "\x1b[>31u")
                 throw new IOException("write failed");
         });
 
@@ -226,8 +226,8 @@ public sealed class KittyKeyboardProtocolControllerTests
 
         Assert.False(controller.Snapshot.IsActive);
         Assert.DoesNotContain("\x1b[<u", writes);
-        Assert.DoesNotContain("\x1b[>25u", writes);
-        Assert.Equal(1, writes.Count(w => w == "\x1b[>27u"));
+        Assert.DoesNotContain("\x1b[>29u", writes);
+        Assert.Equal(1, writes.Count(w => w == "\x1b[>31u"));
         Assert.Contains("stack state unknown", controller.Snapshot.FallbackReason);
     }
 
@@ -240,7 +240,7 @@ public sealed class KittyKeyboardProtocolControllerTests
         controller.Resume();
         controller.Resume();
 
-        Assert.Single(writes, w => w == "\x1b[>27u");
+        Assert.Single(writes, w => w == "\x1b[>31u");
 
         controller.Dispose();
         controller.Dispose();
