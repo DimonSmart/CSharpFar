@@ -312,7 +312,7 @@ internal sealed class EditorFrameRenderer(
         int rightWidth = ConsoleTextMetrics.GetCellWidth(right);
         int leftWidth = Math.Max(0, size.Width - rightWidth);
         string fittedRight = ConsoleTextMetrics.TruncateToCells(right, Math.Max(0, size.Width - leftWidth));
-        canvas.Write(0, 0, Fit(left, leftWidth) + fittedRight, CSharpFarPaletteStyles.PathHeaderActive(_palette));
+        canvas.Write(0, 0, ConsoleTextMetrics.FitToCells(left, leftWidth) + fittedRight, CSharpFarPaletteStyles.PathHeaderActive(_palette));
     }
 
     private EditorSyntaxHighlightResult ResolveSyntaxHighlighting(EditorSession session, int contentHeight, int topLine)
@@ -414,7 +414,7 @@ internal sealed class EditorFrameRenderer(
             session.UndoHistory.CanUndo,
             session.UndoHistory.CanRedo,
             session.SyntaxDiagnostics.StatusText);
-        canvas.Write(0, y, Fit(status, size.Width), CSharpFarPaletteStyles.CommandLine(_palette));
+        canvas.Write(0, y, ConsoleTextMetrics.FitToCells(status, size.Width), CSharpFarPaletteStyles.CommandLine(_palette));
     }
 
     private static string FormatStatus(
@@ -670,9 +670,6 @@ internal sealed class EditorFrameRenderer(
             "\r" => "CR",
             _ => "EOL",
         };
-
-    private static string Fit(string text, int width) =>
-        ConsoleTextMetrics.FitToCells(text, width);
 
     internal bool TryGetTextMousePosition(
         MouseConsoleInputEvent mouse,
