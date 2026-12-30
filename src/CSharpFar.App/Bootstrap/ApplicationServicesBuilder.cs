@@ -292,7 +292,7 @@ internal static class ApplicationServicesBuilder
             PanelController = controller,
             CommandLine = session.CommandLine.State,
             CopyCommandLineSelection = commandLineInput.CopySelection,
-            PasteTextIntoCommandLine = commandLineInput.Paste,
+            PasteTextIntoCommandLine = _ => commandLineInput.Paste(),
             OnCommandLineTextEdited = commandLineInput.TextEdited,
             BrowseCommandHistory = commandLineInput.BrowseHistory,
             HideCommandCompletion = commandLineInput.HideCompletion,
@@ -683,6 +683,7 @@ internal static class ApplicationServicesBuilder
             rendering.RenderContext.BuildMenuDefinition = commandServices.BuildMenuDefinition;
             return new ApplicationServices
             {
+                Screen = screen,
                 PanelController = controller,
                 CommandLineInput = commandLineInput,
                 CommandCompletionController = commandCompletionController,
