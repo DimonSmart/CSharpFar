@@ -44,9 +44,7 @@ public sealed class EditorFileService
         var destinationVersion = SafeLocalFilePublisher.CaptureDestination(Path.GetFullPath(filePath));
         if (!File.Exists(filePath))
         {
-            var initialFormat = newFileFormat ?? CreateDefaultNewFileFormat(_settings);
-            var newFileDocument = new EditorDocument(EditorTextBuffer.FromText(string.Empty), initialFormat);
-            newFileDocument.MarkClean();
+            var newFileDocument = CreateNewDocument(newFileFormat);
             return new EditorSession(filePath, newFileDocument, _settings, readOnly: false)
             { HasDestinationVersion = true, LocalDestinationVersion = destinationVersion };
         }
@@ -54,21 +52,7 @@ public sealed class EditorFileService
         byte[] sample = ReadSample(filePath);
         var detection = TextEncodingDetector.Detect(sample);
         byte[] bytes = File.ReadAllBytes(filePath);
-        string text = detection.Encoding.GetString(
-            bytes,
-            detection.ContentStartLength,
-            bytes.Length - detection.ContentStartLength);
-
-        var lineEnding = ToEditorLineEnding(TextLineEndingDetector.Detect(text));
-        var format = new EditorDocumentFormat(
-            detection.Encoding,
-            detection.HasByteOrderMark,
-            lineEnding == EditorLineEnding.Mixed
-                ? EditorLineEnding.Mixed
-                : lineEnding,
-            detection.DisplayName);
-        var document = new EditorDocument(EditorTextBuffer.FromText(text), format);
-        document.MarkClean();
+        var document = DecodeDocument(bytes, detection);
 
         bool readOnly = File.GetAttributes(filePath).HasFlag(FileAttributes.ReadOnly) &&
             _settings.OpenReadOnlyFilesReadOnly;
@@ -107,9 +91,7 @@ public sealed class EditorFileService
         var item = await source.AsAsync().GetItemAsync(sourcePath, cancellationToken).ConfigureAwait(false);
         if (item is null)
         {
-            var initialFormat = newFileFormat ?? CreateDefaultNewFileFormat(_settings);
-            var newFileDocument = new EditorDocument(EditorTextBuffer.FromText(string.Empty), initialFormat);
-            newFileDocument.MarkClean();
+            var newFileDocument = CreateNewDocument(newFileFormat);
             return new EditorSession(displayPath, newFileDocument, _settings, readOnly: false)
             { HasDestinationVersion = true, ProviderDestinationVersion = null };
         }
@@ -127,21 +109,7 @@ public sealed class EditorFileService
 
         byte[] sample = bytes.Length <= MaxEncodingSampleBytes ? bytes : bytes[..MaxEncodingSampleBytes];
         var detection = TextEncodingDetector.Detect(sample);
-        string text = detection.Encoding.GetString(
-            bytes,
-            detection.ContentStartLength,
-            bytes.Length - detection.ContentStartLength);
-
-        var lineEnding = ToEditorLineEnding(TextLineEndingDetector.Detect(text));
-        var format = new EditorDocumentFormat(
-            detection.Encoding,
-            detection.HasByteOrderMark,
-            lineEnding == EditorLineEnding.Mixed
-                ? EditorLineEnding.Mixed
-                : lineEnding,
-            detection.DisplayName);
-        var document = new EditorDocument(EditorTextBuffer.FromText(text), format);
-        document.MarkClean();
+        var document = DecodeDocument(bytes, detection);
 
         bool readOnly = item.Attributes.HasFlag(FileAttributes.ReadOnly) &&
             _settings.OpenReadOnlyFilesReadOnly;
@@ -255,6 +223,31 @@ public sealed class EditorFileService
             EditorLineEnding.Mixed => TextLineEndingKind.Mixed,
             _ => TextLineEndingKind.Lf,
         };
+
+    private EditorDocument CreateNewDocument(EditorDocumentFormat? newFileFormat)
+    {
+        var document = new EditorDocument(
+            EditorTextBuffer.FromText(string.Empty),
+            newFileFormat ?? CreateDefaultNewFileFormat(_settings));
+        document.MarkClean();
+        return document;
+    }
+
+    private static EditorDocument DecodeDocument(byte[] bytes, EncodingDetectionResult detection)
+    {
+        string text = detection.Encoding.GetString(
+            bytes,
+            detection.ContentStartLength,
+            bytes.Length - detection.ContentStartLength);
+        var format = new EditorDocumentFormat(
+            detection.Encoding,
+            detection.HasByteOrderMark,
+            ToEditorLineEnding(TextLineEndingDetector.Detect(text)),
+            detection.DisplayName);
+        var document = new EditorDocument(EditorTextBuffer.FromText(text), format);
+        document.MarkClean();
+        return document;
+    }
 
     public static EditorDocumentFormat CreateDefaultNewFileFormat(AppSettings.EditorSettings settings)
     {
