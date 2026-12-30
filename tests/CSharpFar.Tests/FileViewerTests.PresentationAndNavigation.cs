@@ -165,7 +165,7 @@ public partial class FileViewerTests
     [Fact]
     public void SanitizeTextForConsole_ReplacesControlCharacters()
     {
-        string sanitized = LargeFileViewer.SanitizeTextForConsole("A\u001B[31mB\u0007C\0D\tE");
+        string sanitized = ViewerTextLayout.SanitizeTextForConsole("A\u001B[31mB\u0007C\0D\tE");
 
         Assert.Equal("A [31mB C D    E", sanitized);
     }

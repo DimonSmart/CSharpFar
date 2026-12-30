@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using CSharpFar.App.Rendering;
 using CSharpFar.Console;
 using CSharpFar.Console.Input;
@@ -11,10 +10,6 @@ namespace CSharpFar.App.Viewer;
 
 internal sealed partial class LargeFileViewer
 {
-    private const int BinaryBytesPerRow = 16;
-    // This bounds normal rendering materialization only. Physical line boundaries
-    // and pathological wrapped-line navigation use chunked scanning beyond it.
-    private const int MaxWrappedLineCaptureBytes = 4 * 1024 * 1024;
     private const int LivePollMs = 250;
     private const int FastHorizontalTextScrollCells = 20;
     private const int FastPageMultiplier = 5;
@@ -22,12 +17,10 @@ internal sealed partial class LargeFileViewer
 
     private static readonly UiTargetScope Targets = new("viewer");
 
-    private static readonly FunctionKeyBarController<ConsoleKeyInfo> FunctionKeysController =
-        new(Targets.Child("function-key-bar"));
-
     private readonly ModalDialogHost _modalDialogs;
     private readonly DialogService _dialogs;
     private readonly CSharpFarPalette _palette;
+    private readonly ViewerRenderer _renderer;
     private readonly InteractiveSurfaceHost _surfaces;
     private readonly FormFieldFactory _fields;
     private readonly ILocalFileMonitorFactory _localFileMonitorFactory;
@@ -53,6 +46,7 @@ internal sealed partial class LargeFileViewer
         _modalDialogs = modalDialogs;
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _palette = palette ?? CSharpFarPaletteRegistry.Default;
+        _renderer = new ViewerRenderer(_palette);
         _fields = fields ?? throw new ArgumentNullException(nameof(fields));
         _localFileMonitorFactory = localFileMonitorFactory ?? LocalFileMonitorFactory.Instance;
         _localFileByteReaderFactory = localFileByteReaderFactory ?? LocalFileByteReaderFactory.Instance;
@@ -711,435 +705,14 @@ internal sealed partial class LargeFileViewer
             InvalidatePreparedRender();
         }
 
-        DrawHeader(canvas, filePath, reader, state, size);
-
-        if (!state.IsContentReady)
-        {
-            DrawLoadingContent(canvas, contentHeight, size.Width, " Loading...");
-            DrawFooter(canvas, size, state);
-            return new LargeFileRenderView([], state.TopByteOffset, []);
-        }
-
-        ViewerPreparedContent? prepared = GetOrRequestRenderContent(
-            filePath,
-            reader,
-            state,
-            contentHeight,
-            size.Width);
-        LargeFileRenderView view;
-        if (prepared is null)
-        {
-            DrawLoadingContent(canvas, contentHeight, size.Width, RenderPlaceholder);
-            view = new LargeFileRenderView([], state.TopByteOffset, []);
-        }
-        else
-        {
-            view = prepared switch
-            {
-                ViewerPreparedHexContent hex =>
-                    DrawBinaryContent(canvas, state, hex, contentHeight, size.Width),
-                ViewerPreparedWrappedContent wrapped =>
-                    DrawWrappedTextContent(canvas, filePath, reader, state, wrapped, contentHeight, size.Width),
-                ViewerPreparedTextContent text =>
-                    DrawUnwrappedTextContent(canvas, filePath, state, text, contentHeight, size.Width),
-                _ => throw new InvalidOperationException("Unknown prepared viewer content."),
-            };
-        }
-
-        DrawFooter(canvas, size, state);
-        return view;
+        long length = reader.Length;
+        var prepared = state.IsContentReady
+            ? GetOrRequestRenderContent(filePath, reader, state, contentHeight, size.Width)
+            : null;
+        return _renderer.Draw(
+            canvas, filePath, length, state, contentHeight, size, prepared,
+            state.IsContentReady ? RenderPlaceholder : " Loading...");
     }
-
-    private void DrawHeader(
-        IUiCanvas canvas,
-        string filePath,
-        IFileByteReader reader,
-        LargeFileViewerState state,
-        ConsoleSize size)
-    {
-        string mode = state.IsHexMode ? " HEX" : $" TEXT {state.LineScanner.EncodingDisplayName}";
-        string wrap = !state.IsHexMode && state.WrapLines
-            ? state.WordWrap ? " WRAP-W" : " WRAP-C"
-            : string.Empty;
-        string live = state.LiveMode switch
-        {
-            ViewerLiveMode.Watch => " WATCH",
-            ViewerLiveMode.Tail => " TAIL",
-            _ => string.Empty,
-        };
-        string found = state.SearchMatch is not null ? " FIND" : string.Empty;
-        string posSection = reader.Length == 0
-            ? $" 0%{mode}{wrap}{live}{found} "
-            : $" {FormatPercent(state.TopByteOffset, reader.Length)}%{mode}{wrap}{live}{found} ";
-
-        int nameWidth = Math.Max(0, size.Width - ConsoleTextMetrics.GetCellWidth(posSection));
-        string nameSection = FormatHeaderPath(filePath, nameWidth);
-
-        string header = ConsoleTextMetrics.FitToCells(nameSection, nameWidth) + posSection;
-        canvas.WriteForced(0, 0, header, CSharpFarPaletteStyles.PathHeaderActive(_palette));
-    }
-
-    private static string FormatHeaderPath(string filePath, int width)
-    {
-        if (width <= 0)
-            return string.Empty;
-
-        string text = $" {filePath} ";
-        if (ConsoleTextMetrics.GetCellWidth(text) <= width)
-            return text;
-
-        return ConsoleTextMetrics.TruncateEndToCells(text, width);
-    }
-
-    private void DrawLoadingContent(IUiCanvas canvas, int contentHeight, int width, string placeholder)
-    {
-        string loading = width <= 0
-            ? string.Empty
-            : ConsoleTextMetrics.FitToCells(placeholder, width);
-        for (int row = 0; row < contentHeight; row++)
-        {
-            string text = row == 0 ? loading : string.Empty;
-            canvas.WriteForced(
-                0,
-                row + 1,
-                text.PadRight(Math.Max(0, width)),
-                CSharpFarPaletteStyles.CommandLine(_palette));
-        }
-    }
-
-    private LargeFileRenderView DrawUnwrappedTextContent(
-        IUiCanvas canvas,
-        string sourcePath,
-        LargeFileViewerState state,
-        ViewerPreparedTextContent prepared,
-        int contentHeight,
-        int width)
-    {
-        ScannedLines scanned = prepared.Scanned;
-        IReadOnlyList<PresentedLine> presented = prepared.Presented;
-        var linkHits = new List<ViewerLinkHit>();
-
-        for (int row = 0; row < contentHeight; row++)
-        {
-            if (row < scanned.Lines.Count)
-            {
-                var line = ResolvePresentationForSearch(presented[row], state.SearchMatch);
-                WriteTextLine(
-                    canvas,
-                    line,
-                    line.Text,
-                    row + 1,
-                    state.HorizontalOffset,
-                    width,
-                    state.SearchMatch,
-                    segmentStartIndex: 0,
-                    linkHits);
-            }
-            else
-            {
-                canvas.WriteForced(0, row + 1, new string(' ', width), CSharpFarPaletteStyles.CommandLine(_palette));
-            }
-        }
-
-        return new LargeFileRenderView(scanned.Lines, scanned.NextOffset, linkHits);
-    }
-
-    private LargeFileRenderView DrawWrappedTextContent(
-        IUiCanvas canvas,
-        string sourcePath,
-        IFileByteReader reader,
-        LargeFileViewerState state,
-        ViewerPreparedWrappedContent prepared,
-        int contentHeight,
-        int width)
-    {
-        IReadOnlyList<ScannedLine> candidates = prepared.Lines;
-        var lines = new List<ScannedLine>();
-        var linkHits = new List<ViewerLinkHit>();
-        int row = 0;
-        long nextOffset = Math.Clamp(
-            state.TopByteOffset,
-            state.LineScanner.ContentStartOffset,
-            reader.Length);
-        bool firstPhysicalLine = true;
-
-        for (int lineIndex = 0; lineIndex < candidates.Count && row < contentHeight; lineIndex++)
-        {
-            ScannedLine line = candidates[lineIndex];
-            lines.Add(line);
-            nextOffset = line.NextOffset;
-
-            if (RequiresStreamingWrappedLayout(line))
-            {
-                if (!prepared.StreamingLayouts.TryGetValue(line.StartOffset, out LongWrappedLineLayout? streamed))
-                    throw new InvalidOperationException("Streaming wrapped line layout was not prepared.");
-
-                foreach (WrappedTextSegment segment in streamed.Segments)
-                {
-                    if (row >= contentHeight)
-                        break;
-                    WriteRawWrappedTextLine(canvas, segment.Text, row + 1, width);
-                    row++;
-                }
-            }
-            else
-            {
-                if (!prepared.Layouts.TryGetValue(line.StartOffset, out WrappedLineLayout? layout))
-                    throw new InvalidOperationException("Wrapped line layout was not prepared.");
-                PresentedLine presented = layout.PresentedLine;
-                IReadOnlyList<WrappedTextSegment> segments = layout.Segments;
-                int firstSegment = firstPhysicalLine
-                    ? Math.Clamp(state.TopWrappedSegmentIndex, 0, Math.Max(0, segments.Count - 1))
-                    : 0;
-
-                for (int segmentIndex = firstSegment;
-                     segmentIndex < segments.Count && row < contentHeight;
-                     segmentIndex++)
-                {
-                    WrappedTextSegment segment = segments[segmentIndex];
-                    WriteTextLine(
-                        canvas,
-                        presented,
-                        segment.Text,
-                        row + 1,
-                        scrollLeft: 0,
-                        width,
-                        state.SearchMatch,
-                        segment.StartIndex,
-                        linkHits);
-                    row++;
-                }
-            }
-
-            firstPhysicalLine = false;
-        }
-
-        while (row < contentHeight)
-        {
-            canvas.WriteForced(0, row + 1, new string(' ', width), CSharpFarPaletteStyles.CommandLine(_palette));
-            row++;
-        }
-
-        return new LargeFileRenderView(lines, nextOffset, linkHits);
-    }
-
-
-
-
-
-    private LargeFileRenderView DrawBinaryContent(
-        IUiCanvas canvas,
-        LargeFileViewerState state,
-        ViewerPreparedHexContent prepared,
-        int contentHeight,
-        int width)
-    {
-        for (int row = 0; row < contentHeight; row++)
-        {
-            ScannedLine preparedRow = prepared.Rows[row];
-            var style = IsHexMatchOnRow(state.SearchMatch, preparedRow.StartOffset)
-                ? CSharpFarPaletteStyles.InputHighlight(_palette)
-                : CSharpFarPaletteStyles.CommandLine(_palette);
-            canvas.WriteForced(
-                0,
-                row + 1,
-                FormatLine(preparedRow.Text, state.HorizontalOffset, width),
-                style);
-        }
-
-        return new LargeFileRenderView(prepared.Rows, prepared.NextOffset, []);
-    }
-
-    private static bool IsHexMatchOnRow(ViewerSearchMatch? match, long rowOffset) =>
-        match is { IsHex: true } &&
-        match.ByteOffset < rowOffset + BinaryBytesPerRow &&
-        match.ByteOffset + match.ByteLength > rowOffset;
-
-    private void WriteTextLine(
-        IUiCanvas canvas,
-        PresentedLine presented,
-        string line,
-        int y,
-        int scrollLeft,
-        int width,
-        ViewerSearchMatch? match,
-        int segmentStartIndex,
-        List<ViewerLinkHit> linkHits)
-    {
-        if (width <= 0)
-            return;
-
-        var layout = new ViewerTextLayout(line);
-        string visible = layout.Slice(scrollLeft, width);
-        canvas.WriteForced(0, y, visible, CSharpFarPaletteStyles.CommandLine(_palette));
-        ApplyMarkdownStyles(canvas, presented, line, y, scrollLeft, width, segmentStartIndex, layout);
-        CollectLinkHits(presented, line, y, scrollLeft, width, segmentStartIndex, layout, linkHits);
-        if (match is not { IsHex: false } ||
-            match.LineStartOffset != presented.Source.StartOffset ||
-            !presented.TryMapSourceRange(
-                match.CharacterIndex,
-                match.CharacterLength,
-                out int presentedMatchStart,
-                out int presentedMatchLength))
-        {
-            return;
-        }
-
-        int segmentEndIndex = segmentStartIndex + line.Length;
-        int presentedMatchEnd = presentedMatchStart + presentedMatchLength;
-        if (presentedMatchEnd <= segmentStartIndex || presentedMatchStart >= segmentEndIndex)
-            return;
-
-        int localMatchStart = Math.Max(presentedMatchStart, segmentStartIndex) - segmentStartIndex;
-        int localMatchEnd = Math.Min(presentedMatchEnd, segmentEndIndex) - segmentStartIndex;
-        int visibleStart = scrollLeft;
-        int visibleEnd = scrollLeft + width;
-        int matchStart = layout.CellOffsetFromSourceIndex(localMatchStart);
-        int matchEnd = layout.CellOffsetFromSourceIndex(localMatchEnd);
-        int highlightStart = Math.Max(visibleStart, matchStart);
-        int highlightEnd = Math.Min(visibleEnd, matchEnd);
-        if (highlightEnd <= highlightStart)
-            return;
-
-        string highlight = layout.Slice(highlightStart, highlightEnd - highlightStart);
-        if (ConsoleTextMetrics.GetCellWidth(highlight) > 0)
-            canvas.Write(highlightStart - visibleStart, y, highlight, CSharpFarPaletteStyles.InputHighlight(_palette));
-    }
-
-    private static void CollectLinkHits(
-        PresentedLine presented,
-        string line,
-        int y,
-        int scrollLeft,
-        int width,
-        int segmentStartIndex,
-        ViewerTextLayout layout,
-        List<ViewerLinkHit> linkHits)
-    {
-        if (presented.LinkSpans.Count == 0)
-            return;
-
-        int segmentEndIndex = segmentStartIndex + line.Length;
-        int visibleStart = scrollLeft;
-        int visibleEnd = scrollLeft + width;
-
-        foreach (PresentedLinkSpan span in presented.LinkSpans)
-        {
-            int spanEnd = span.Start + span.Length;
-            if (spanEnd <= segmentStartIndex || span.Start >= segmentEndIndex)
-                continue;
-
-            int localStart = Math.Max(span.Start, segmentStartIndex) - segmentStartIndex;
-            int localEnd = Math.Min(spanEnd, segmentEndIndex) - segmentStartIndex;
-            int linkStartCell = layout.CellOffsetFromSourceIndex(localStart);
-            int linkEndCell = layout.CellOffsetFromSourceIndex(localEnd);
-            int hitStart = Math.Max(linkStartCell, visibleStart);
-            int hitEnd = Math.Min(linkEndCell, visibleEnd);
-            if (hitEnd <= hitStart)
-                continue;
-
-            linkHits.Add(new ViewerLinkHit(
-                new Rect(hitStart - visibleStart, y, hitEnd - hitStart, 1),
-                span.Target));
-        }
-    }
-
-    private void ApplyMarkdownStyles(
-        IUiCanvas canvas,
-        PresentedLine presented,
-        string line,
-        int y,
-        int scrollLeft,
-        int width,
-        int segmentStartIndex,
-        ViewerTextLayout layout)
-    {
-        if (presented.StyleSpans.Count == 0)
-            return;
-
-        int segmentEndIndex = segmentStartIndex + line.Length;
-        int visibleStart = scrollLeft;
-        int visibleEnd = scrollLeft + width;
-
-        foreach (PresentedStyleSpan span in presented.StyleSpans)
-        {
-            int spanEnd = span.Start + span.Length;
-            if (spanEnd <= segmentStartIndex || span.Start >= segmentEndIndex)
-                continue;
-
-            int localStart = Math.Max(span.Start, segmentStartIndex) - segmentStartIndex;
-            int localEnd = Math.Min(spanEnd, segmentEndIndex) - segmentStartIndex;
-            int styleStartCell = layout.CellOffsetFromSourceIndex(localStart);
-            int styleEndCell = layout.CellOffsetFromSourceIndex(localEnd);
-            int drawStart = Math.Max(styleStartCell, visibleStart);
-            int drawEnd = Math.Min(styleEndCell, visibleEnd);
-            if (drawEnd <= drawStart)
-                continue;
-
-            string styled = layout.Slice(drawStart, drawEnd - drawStart);
-            if (ConsoleTextMetrics.GetCellWidth(styled) > 0)
-                canvas.Write(drawStart - visibleStart, y, styled, ResolveMarkdownStyle(span.Style));
-        }
-    }
-
-    private CellStyle ResolveMarkdownStyle(ViewerTextStyle style) =>
-        style switch
-        {
-            ViewerTextStyle.Link => CSharpFarPaletteStyles.MarkdownLink(_palette),
-            ViewerTextStyle.Bold => CSharpFarPaletteStyles.MarkdownBold(_palette),
-            ViewerTextStyle.Italic => CSharpFarPaletteStyles.MarkdownItalic(_palette),
-            ViewerTextStyle.InlineCode => CSharpFarPaletteStyles.MarkdownInlineCode(_palette),
-            ViewerTextStyle.Heading1 => CSharpFarPaletteStyles.MarkdownHeading1(_palette),
-            ViewerTextStyle.Heading2 => CSharpFarPaletteStyles.MarkdownHeading2(_palette),
-            ViewerTextStyle.Heading3 => CSharpFarPaletteStyles.MarkdownHeading3(_palette),
-            ViewerTextStyle.Heading4 => CSharpFarPaletteStyles.MarkdownHeading4(_palette),
-            ViewerTextStyle.Heading5 => CSharpFarPaletteStyles.MarkdownHeading5(_palette),
-            ViewerTextStyle.Heading6 => CSharpFarPaletteStyles.MarkdownHeading6(_palette),
-            _ => CSharpFarPaletteStyles.CommandLine(_palette),
-        };
-
-    private static PresentedLine ResolvePresentationForSearch(
-        PresentedLine presented,
-        ViewerSearchMatch? match)
-    {
-        if (match is not { IsHex: false } || match.LineStartOffset != presented.Source.StartOffset)
-            return presented;
-
-        return presented.TryMapSourceRange(match.CharacterIndex, match.CharacterLength, out _, out _)
-            ? presented
-            : PresentedLine.Raw(presented.Source) with
-            {
-                PreserveLineLayout = presented.PreserveLineLayout,
-            };
-    }
-
-    private void DrawFooter(IUiCanvas canvas, ConsoleSize size, LargeFileViewerState state)
-    {
-        FunctionKeysController.Render(
-            canvas,
-            size.Height - 1,
-            size.Width,
-            ViewerFunctionKeyBarActions(state));
-    }
-
-    private static FunctionKeyBarAction<ConsoleKeyInfo>[] ViewerFunctionKeyBarActions(LargeFileViewerState state) =>
-    [
-        ViewerFunctionKeyAction(1, "Help", ConsoleKey.F1),
-        ViewerFunctionKeyAction(2, state.WrapLines ? "Unwrap" : "Wrap", ConsoleKey.F2),
-        ViewerFunctionKeyAction(3, "Close", ConsoleKey.F3),
-        ViewerFunctionKeyAction(4, "Hex", ConsoleKey.F4),
-        ViewerFunctionKeyAction(5, state.PresentationMode == ViewerPresentationMode.Auto ? "Raw" : "Auto", ConsoleKey.F5),
-        ViewerFunctionKeyAction(6, "Edit", ConsoleKey.F6),
-        ViewerFunctionKeyAction(7, "Find", ConsoleKey.F7),
-        ViewerFunctionKeyAction(8, "Enc", ConsoleKey.F8),
-        ViewerFunctionKeyAction(10, "Close", ConsoleKey.F10),
-    ];
-
-    private static FunctionKeyBarAction<ConsoleKeyInfo> ViewerFunctionKeyAction(
-        int keyNumber,
-        string label,
-        ConsoleKey key) =>
-        new(keyNumber, label, new ConsoleKeyInfo('\0', key, shift: false, alt: false, control: false));
 
     private void ShowFindDialog(string filePath, IFileByteReader reader, LargeFileViewerState state, int width)
     {
@@ -1444,190 +1017,6 @@ internal sealed partial class LargeFileViewer
 
 
 
-    private static char ToPrintableAscii(byte value) =>
-        value is >= 0x20 and <= 0x7E ? (char)value : '.';
-
-    private static string FormatLine(string line, int scrollLeft, int width)
-    {
-        if (width <= 0)
-            return string.Empty;
-
-        line = SanitizeTextForConsole(line);
-        return new ViewerTextLayout(line).Slice(scrollLeft, width);
-    }
-
-    internal static string SanitizeTextForConsole(string line)
-    {
-        line = line.Replace("\t", "    ");
-        Span<char> chars = line.Length <= 1024 ? stackalloc char[line.Length] : new char[line.Length];
-        for (int i = 0; i < line.Length; i++)
-        {
-            char ch = line[i];
-            chars[i] = char.IsControl(ch) ? ' ' : ch;
-        }
-
-        return new string(chars);
-    }
-
-    private static IEnumerable<WrappedTextSegment> SplitWrappedLine(string line, int width, bool wordWrap)
-    {
-        if (line.Length == 0)
-        {
-            yield return new WrappedTextSegment(0, string.Empty);
-            yield break;
-        }
-
-        var layout = new ViewerTextLayout(line);
-        int index = 0;
-        while (index < line.Length)
-        {
-            int end = layout.SourceIndexAtCellBoundary(index, width);
-            if (end <= index)
-                end = index + Rune.GetRuneAt(line, index).Utf16SequenceLength;
-
-            if (wordWrap && end < line.Length)
-            {
-                int breakAt = layout.LastWhitespaceBoundary(index, end);
-                if (breakAt > index)
-                    end = breakAt;
-            }
-
-            yield return new WrappedTextSegment(index, line[index..end]);
-            index = end;
-        }
-    }
-
-    private static long FormatPercent(long offset, long length)
-    {
-        if (length <= 0)
-            return 0;
-
-        return Math.Clamp(offset * 100 / length, 0, 100);
-    }
-
-    private sealed class ViewerTextLayout
-    {
-        private readonly string _source;
-        private readonly int[] _sourceCellOffsets;
-
-        public ViewerTextLayout(string source)
-        {
-            _source = source;
-            _sourceCellOffsets = new int[source.Length + 1];
-            var display = new StringBuilder(source.Length);
-            int sourceIndex = 0;
-            int cellOffset = 0;
-
-            while (sourceIndex < source.Length)
-            {
-                Rune rune = Rune.GetRuneAt(source, sourceIndex);
-                int length = rune.Utf16SequenceLength;
-                for (int i = 0; i < length; i++)
-                    _sourceCellOffsets[sourceIndex + i] = cellOffset;
-
-                string rendered = rune.Value == '\t'
-                    ? "    "
-                    : Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Control
-                        ? " "
-                        : rune.ToString();
-                display.Append(rendered);
-                cellOffset += ConsoleTextMetrics.GetCellWidth(rendered);
-                sourceIndex += length;
-                _sourceCellOffsets[sourceIndex] = cellOffset;
-            }
-
-            DisplayText = display.ToString();
-            CellWidth = cellOffset;
-        }
-
-        public string DisplayText { get; }
-        public int CellWidth { get; }
-
-        public int CellOffsetFromSourceIndex(int sourceIndex) =>
-            _sourceCellOffsets[Math.Clamp(sourceIndex, 0, _source.Length)];
-
-        public string Slice(int scrollLeft, int width)
-        {
-            if (width <= 0)
-                return string.Empty;
-
-            scrollLeft = Math.Max(0, scrollLeft);
-            var result = new StringBuilder(width);
-            int displayOffset = 0;
-            int written = 0;
-            foreach (Rune rune in DisplayText.EnumerateRunes())
-            {
-                int runeWidth = ConsoleTextMetrics.GetCellWidth(rune);
-                int runeEnd = displayOffset + runeWidth;
-                if (runeWidth == 0)
-                {
-                    if (displayOffset >= scrollLeft && written > 0)
-                        result.Append(rune.ToString());
-                    continue;
-                }
-
-                if (runeEnd <= scrollLeft)
-                {
-                    displayOffset = runeEnd;
-                    continue;
-                }
-
-                if (displayOffset < scrollLeft)
-                {
-                    int hiddenPart = runeEnd - scrollLeft;
-                    if (hiddenPart > width)
-                        break;
-
-                    result.Append(' ', hiddenPart);
-                    written += hiddenPart;
-                    displayOffset = runeEnd;
-                    continue;
-                }
-
-                if (written + runeWidth > width)
-                    break;
-
-                result.Append(rune.ToString());
-                written += runeWidth;
-                displayOffset = runeEnd;
-            }
-
-            return ConsoleTextMetrics.FitToCells(result.ToString(), width);
-        }
-
-        public int SourceIndexAtCellBoundary(int sourceStartIndex, int width)
-        {
-            int start = Math.Clamp(sourceStartIndex, 0, _source.Length);
-            int startCells = CellOffsetFromSourceIndex(start);
-            int index = start;
-            while (index < _source.Length)
-            {
-                Rune rune = Rune.GetRuneAt(_source, index);
-                int end = index + rune.Utf16SequenceLength;
-                if (CellOffsetFromSourceIndex(end) - startCells > width)
-                    break;
-
-                index = end;
-            }
-
-            return index;
-        }
-
-        public int LastWhitespaceBoundary(int sourceStartIndex, int sourceEndIndex)
-        {
-            int boundary = sourceStartIndex;
-            for (int index = sourceStartIndex; index < sourceEndIndex;)
-            {
-                Rune rune = Rune.GetRuneAt(_source, index);
-                index += rune.Utf16SequenceLength;
-                if (Rune.IsWhiteSpace(rune))
-                    boundary = index;
-            }
-
-            return boundary;
-        }
-    }
-
     internal static bool TryGetLinkTarget(
         MouseConsoleInputEvent mouse,
         IReadOnlyList<ViewerLinkHit> linkHits,
@@ -1663,7 +1052,7 @@ internal sealed partial class LargeFileViewer
     {
         internal static readonly UiTargetId Keyboard = Targets.Child("keyboard");
         internal static readonly UiTargetId Content = Targets.Child("content");
-        internal static UiTargetId FunctionKeys => FunctionKeysController.InteractionTarget;
+        internal static UiTargetId FunctionKeys => ViewerRenderer.FunctionKeysController.InteractionTarget;
 
         private readonly LargeFileViewer _viewer;
         private readonly string _filePath;
@@ -1690,12 +1079,12 @@ internal sealed partial class LargeFileViewer
         {
             int contentHeight = Math.Max(0, context.Size.Height - 2);
             LargeFileRenderView view = _viewer.Draw(context.Canvas, _filePath, _reader, _state, contentHeight, context.Size);
-            var functionKeyActions = ViewerFunctionKeyBarActions(_state);
+            var functionKeyActions = ViewerRenderer.ViewerFunctionKeyBarActions(_state);
             Rect functionKeyBarBounds = context.Size.Height > 0
                 ? new Rect(0, context.Size.Height - 1, context.Size.Width, 1)
                 : new Rect(0, 0, 0, 0);
             IReadOnlyList<FunctionKeyBarActionHit<ConsoleKeyInfo>> functionKeyActionHits =
-                FunctionKeysController.BuildActionHits(
+                ViewerRenderer.FunctionKeysController.BuildActionHits(
                     functionKeyBarBounds.Y,
                     functionKeyBarBounds.Width,
                     functionKeyActions);
@@ -1721,7 +1110,7 @@ internal sealed partial class LargeFileViewer
             if (frame.ContentBounds.Width > 0 && frame.ContentBounds.Height > 0)
                 builder.AddHitRegion(Content, frame.ContentBounds);
 
-            builder.AddFragment(FunctionKeysController.BuildInteractionFragment(frame.FunctionKeyActionHits));
+            builder.AddFragment(ViewerRenderer.FunctionKeysController.BuildInteractionFragment(frame.FunctionKeyActionHits));
             return builder.Build();
         }
 
@@ -1763,7 +1152,7 @@ internal sealed partial class LargeFileViewer
                 return new InteractiveSurfaceRouteResult<ViewerInput>(ViewerInput.FromLink(linkTarget));
             }
 
-            if (FunctionKeysController.TryGetAction(
+            if (ViewerRenderer.FunctionKeysController.TryGetAction(
                     mouse,
                     context,
                     frame.FunctionKeyBarBounds.Y,
@@ -1864,151 +1253,6 @@ internal sealed partial class LargeFileViewer
         }
     }
 
-    private sealed class StreamingWrappedLineBuilder
-    {
-        private const int MaxPendingSourceChars = 64 * 1024;
-
-        private readonly int _width;
-        private readonly bool _wordWrap;
-        private readonly int _captureStartSegment;
-        private readonly int _captureSegmentCount;
-        private readonly StringBuilder _pendingText = new();
-        private readonly List<PendingRune> _pendingRunes = [];
-        private readonly List<WrappedTextSegment> _captured = [];
-        private int _pendingCellWidth;
-        private int _nextSourceIndex;
-        private int _segmentCount;
-
-        public StreamingWrappedLineBuilder(
-            int width,
-            bool wordWrap,
-            int captureStartSegment,
-            int captureSegmentCount)
-        {
-            _width = Math.Max(1, width);
-            _wordWrap = wordWrap;
-            _captureStartSegment = Math.Max(0, captureStartSegment);
-            _captureSegmentCount = Math.Max(0, captureSegmentCount);
-        }
-
-        public void Append(string text)
-        {
-            foreach (Rune rune in text.EnumerateRunes())
-            {
-                int cellWidth = GetRenderedCellWidth(rune);
-                while (_pendingRunes.Count > 0 &&
-                       _pendingCellWidth + cellWidth > _width)
-                {
-                    EmitSegment(moreText: true);
-                }
-
-                AddRune(rune, cellWidth);
-
-                if ((_pendingRunes.Count == 1 && cellWidth > _width) ||
-                    _pendingText.Length >= MaxPendingSourceChars)
-                {
-                    EmitPrefix(_pendingRunes.Count);
-                }
-            }
-        }
-
-        public LongWrappedLineLayout Complete()
-        {
-            if (_pendingRunes.Count > 0)
-                EmitPrefix(_pendingRunes.Count);
-            else if (_segmentCount == 0)
-                CaptureSegment(0, string.Empty);
-
-            return new LongWrappedLineLayout(_segmentCount, _captured);
-        }
-
-        private void EmitSegment(bool moreText)
-        {
-            int breakCount = _pendingRunes.Count;
-            if (moreText && _wordWrap)
-            {
-                for (int i = _pendingRunes.Count - 1; i >= 0; i--)
-                {
-                    if (_pendingRunes[i].IsWhitespace)
-                    {
-                        breakCount = i + 1;
-                        break;
-                    }
-                }
-            }
-
-            EmitPrefix(Math.Max(1, breakCount));
-        }
-
-        private void EmitPrefix(int runeCount)
-        {
-            runeCount = Math.Clamp(runeCount, 1, _pendingRunes.Count);
-            int charCount = 0;
-            int cellWidth = 0;
-            for (int i = 0; i < runeCount; i++)
-            {
-                charCount += _pendingRunes[i].CharLength;
-                cellWidth += _pendingRunes[i].CellWidth;
-            }
-
-            PendingRune first = _pendingRunes[0];
-            string? capturedText = ShouldCaptureCurrentSegment()
-                ? _pendingText.ToString(0, charCount)
-                : null;
-
-            _pendingText.Remove(0, charCount);
-            _pendingRunes.RemoveRange(0, runeCount);
-            _pendingCellWidth -= cellWidth;
-
-            CaptureSegment(first.SourceStart, capturedText);
-        }
-
-        private bool ShouldCaptureCurrentSegment() =>
-            _captureSegmentCount > 0 &&
-            _segmentCount >= _captureStartSegment &&
-            _segmentCount < _captureStartSegment + _captureSegmentCount;
-
-        private void CaptureSegment(int sourceStart, string? text)
-        {
-            if (text is not null)
-                _captured.Add(new WrappedTextSegment(sourceStart, text));
-            _segmentCount++;
-        }
-
-        private void AddRune(Rune rune, int cellWidth)
-        {
-            Span<char> chars = stackalloc char[2];
-            int charLength = rune.EncodeToUtf16(chars);
-            _pendingText.Append(chars[..charLength]);
-            _pendingRunes.Add(new PendingRune(
-                _nextSourceIndex,
-                charLength,
-                cellWidth,
-                Rune.IsWhiteSpace(rune)));
-            _nextSourceIndex += charLength;
-            _pendingCellWidth += cellWidth;
-        }
-
-        private static int GetRenderedCellWidth(Rune rune)
-        {
-            if (rune.Value == '\t')
-                return 4;
-            if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.Control)
-                return 1;
-            return ConsoleTextMetrics.GetCellWidth(rune);
-        }
-
-        private readonly record struct PendingRune(
-            int SourceStart,
-            int CharLength,
-            int CellWidth,
-            bool IsWhitespace);
-    }
-
-    private sealed record WrappedLineLayout(
-        PresentedLine PresentedLine,
-        IReadOnlyList<WrappedTextSegment> Segments);
-
     private sealed record WrappedLayoutCacheKey(
         LineScanner Scanner,
         string SourcePath,
@@ -2038,10 +1282,6 @@ internal sealed partial class LargeFileViewer
         MaximumViewportCacheKey Key,
         ViewerViewportPosition Position);
 
-    private sealed record LongWrappedLineLayout(
-        int SegmentCount,
-        IReadOnlyList<WrappedTextSegment> Segments);
-
     private readonly record struct ViewerViewportPosition(
         long ByteOffset,
         int WrappedSegmentIndex);
@@ -2067,15 +1307,6 @@ internal sealed partial class LargeFileViewer
 
         public static ViewerInput FromLink(string target) => new(null, null, target);
     }
-
-    private sealed record LargeFileRenderView(
-        IReadOnlyList<ScannedLine> Lines,
-        long NextOffset,
-        IReadOnlyList<ViewerLinkHit> LinkHits);
-
-    internal sealed record ViewerLinkHit(Rect Bounds, string Target);
-
-    private sealed record WrappedTextSegment(int StartIndex, string Text);
 
     private enum ViewerLoopAction
     {

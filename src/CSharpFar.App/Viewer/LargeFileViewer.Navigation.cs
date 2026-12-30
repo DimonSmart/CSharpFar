@@ -1,10 +1,4 @@
 using System.Globalization;
-using System.Text;
-using CSharpFar.App.Rendering;
-using CSharpFar.Console;
-using CSharpFar.Console.Input;
-using CSharpFar.Console.Models;
-using CSharpFar.Core.Text;
 using CSharpFar.Ui;
 
 namespace CSharpFar.App.Viewer;
@@ -36,17 +30,6 @@ internal sealed partial class LargeFileViewer
 
 
 
-
-    private static WrappedLineLayout CreateWrappedLineLayout(
-        PresentedLine presented,
-        bool wordWrap,
-        int width)
-    {
-        WrappedTextSegment[] segments = presented.PreserveLineLayout
-            ? [new WrappedTextSegment(0, presented.Text)]
-            : SplitWrappedLine(presented.Text, Math.Max(1, width), wordWrap).ToArray();
-        return new WrappedLineLayout(presented, segments);
-    }
 
     private bool TryGetWrappedLineLayout(
         string sourcePath,
@@ -129,24 +112,10 @@ internal sealed partial class LargeFileViewer
 
     private void ClearWrappedLayoutCache() => _wrappedLayoutCache.Clear();
 
-    private static bool RequiresStreamingWrappedLayout(ScannedLine line) =>
-        line.NextOffset - line.StartOffset > MaxWrappedLineCaptureBytes;
 
 
 
-    private void WriteRawWrappedTextLine(
-        IUiCanvas canvas,
-        string text,
-        int y,
-        int width)
-    {
-        var layout = new ViewerTextLayout(text);
-        canvas.WriteForced(
-            0,
-            y,
-            layout.Slice(0, Math.Max(1, width)),
-            CSharpFarPaletteStyles.CommandLine(_palette));
-    }
+
 
 
 

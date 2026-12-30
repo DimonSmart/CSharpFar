@@ -6,7 +6,7 @@ namespace CSharpFar.Tests;
 
 public sealed class MarkdownLinkMouseTests
 {
-    private static readonly IReadOnlyList<LargeFileViewer.ViewerLinkHit> Hits =
+    private static readonly IReadOnlyList<ViewerLinkHit> Hits =
     [
         new(new Rect(5, 2, 4, 1), "https://example.com"),
     ];

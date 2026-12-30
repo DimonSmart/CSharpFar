@@ -719,7 +719,7 @@ internal sealed class MarkdownViewerPresentationProvider : IViewerPresentationPr
     }
 
     private static int CellWidth(string text) =>
-        ConsoleTextMetrics.GetCellWidth(LargeFileViewer.SanitizeTextForConsole(text));
+        ConsoleTextMetrics.GetCellWidth(ViewerTextLayout.SanitizeTextForConsole(text));
 
     internal static bool TryParseSeparator(
         string source,
