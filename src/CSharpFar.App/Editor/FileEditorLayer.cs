@@ -53,7 +53,7 @@ internal sealed partial class FileEditor
                 parts == EditorRenderPart.None ||
                 context.Viewport != CommittedFrame.Viewport ||
                 !context.Size.Equals(CommittedFrame.Size) ||
-                !_editor.CanRenderPartial(
+                !_editor._renderer.CanRenderPartial(
                     CommittedFrame,
                     _session,
                     context,
@@ -64,8 +64,8 @@ internal sealed partial class FileEditor
 
             bool visible = _pendingCustomCursorVisible ?? _committedCustomCursorVisible;
             FileEditorFrame frame = parts.HasFlag(EditorRenderPart.Full)
-                ? _editor.RenderFullFrame(_session, _functionKeyModifiers, context, visible)
-                : _editor.RenderPartialFrame(
+                ? _editor._renderer.RenderFullFrame(_session, _functionKeyModifiers, context, visible)
+                : _editor._renderer.RenderPartialFrame(
                     CommittedFrame,
                     _session,
                     _functionKeyModifiers,
@@ -172,7 +172,7 @@ internal sealed partial class FileEditor
             UiInputRouteContext context)
         {
             if (context.Target == FunctionKeys &&
-                _editor.TryGetFunctionKeyAction(mouse, frame, out ConsoleKeyInfo key))
+                _editor._renderer.TryGetFunctionKeyAction(mouse, frame, out ConsoleKeyInfo key))
             {
                 return new InteractiveSurfaceRouteResult<FileEditorInput>(FileEditorInput.Keyboard(key));
             }
@@ -202,7 +202,7 @@ internal sealed partial class FileEditor
             }
 
             if (mouse is { Button: MouseButton.Left, Kind: MouseEventKind.DoubleClick } &&
-                _editor.TryGetTextMousePosition(mouse, frame, clampToContent: false, out EditorPosition doubleClickPosition))
+                _editor._renderer.TryGetTextMousePosition(mouse, frame, clampToContent: false, out EditorPosition doubleClickPosition))
             {
                 _mouseSelectionAnchor = null;
                 return new InteractiveSurfaceRouteResult<FileEditorInput>(
@@ -211,7 +211,7 @@ internal sealed partial class FileEditor
             }
 
             if (mouse is { Button: MouseButton.Left, Kind: MouseEventKind.Down } &&
-                _editor.TryGetTextMousePosition(mouse, frame, clampToContent: false, out EditorPosition downPosition))
+                _editor._renderer.TryGetTextMousePosition(mouse, frame, clampToContent: false, out EditorPosition downPosition))
             {
                 _mouseSelectionAnchor = downPosition;
                 return new InteractiveSurfaceRouteResult<FileEditorInput>(
@@ -221,7 +221,7 @@ internal sealed partial class FileEditor
 
             if (mouse is { Button: MouseButton.Left, Kind: MouseEventKind.Move } &&
                 _mouseSelectionAnchor is { } moveAnchor &&
-                _editor.TryGetTextMousePosition(mouse, frame, clampToContent: true, out EditorPosition movePosition))
+                _editor._renderer.TryGetTextMousePosition(mouse, frame, clampToContent: true, out EditorPosition movePosition))
             {
                 return new InteractiveSurfaceRouteResult<FileEditorInput>(
                     FileEditorInput.TextMouseDrag(moveAnchor, movePosition),
@@ -231,7 +231,7 @@ internal sealed partial class FileEditor
             if (mouse is { Button: MouseButton.Left, Kind: MouseEventKind.Up } &&
                 _mouseSelectionAnchor is { } upAnchor)
             {
-                _editor.TryGetTextMousePosition(mouse, frame, clampToContent: true, out EditorPosition upPosition);
+                _editor._renderer.TryGetTextMousePosition(mouse, frame, clampToContent: true, out EditorPosition upPosition);
                 _mouseSelectionAnchor = null;
                 return new InteractiveSurfaceRouteResult<FileEditorInput>(
                     FileEditorInput.TextMouseUp(upAnchor, upPosition),
@@ -293,69 +293,12 @@ internal sealed partial class FileEditor
         public void RequestAfterSemanticChange()
         {
             EditorRenderPart parts = HasCommittedFrame
-                ? _editor.ClassifyRenderChange(CommittedFrame, _session)
+                ? _editor._renderer.ClassifyRenderChange(CommittedFrame, _session)
                 : EditorRenderPart.Full;
             if (parts == EditorRenderPart.None)
                 parts = EditorRenderPart.Full;
             _invalidation.Request(parts);
         }
-    }
-
-    private sealed record FileEditorFrame(
-        EditorSession Session,
-        ConsoleViewport Viewport,
-        ConsoleSize Size,
-        Rect HeaderBounds,
-        Rect ContentBounds,
-        Rect StatusBarBounds,
-        Rect FunctionKeyBarBounds,
-        int ContentHeight,
-        int ContentWidth,
-        int TopLine,
-        int LeftColumn,
-        int FirstLineAfterVisibleRange,
-        Rect? ScrollBarBounds,
-        ScrollState? VerticalScrollState,
-        VerticalScrollbarFrame? VerticalScrollbarFrame,
-        IReadOnlyList<FunctionKeyBarAction<ConsoleKeyInfo>> FunctionKeyActions,
-        UiCursorPlacement CursorPlacement,
-        bool UsesCustomCursor,
-        bool CustomCursorVisible,
-        EditorSyntaxDiagnostics SyntaxDiagnostics,
-        EditorSyntaxHighlightResult SyntaxResult,
-        EditorRenderFingerprint Fingerprint,
-        EditorRenderPart RenderedParts);
-
-    private sealed record EditorRenderFingerprint(
-        long DocumentRevision,
-        long CleanRevision,
-        EditorPosition Cursor,
-        EditorSelection? Selection,
-        int TopLine,
-        int LeftColumn,
-        bool SyntaxHighlightingEnabled,
-        string SyntaxLanguage,
-        string SyntaxTheme,
-        ConsoleViewport Viewport,
-        ConsoleSize Size,
-        bool UsesCustomCursor,
-        int FormatCodePage,
-        bool EmitByteOrderMark,
-        EditorLineEnding LineEnding,
-        bool CanUndo,
-        bool CanRedo,
-        int TabSize,
-        bool ExpandTabs);
-
-    [Flags]
-    private enum EditorRenderPart
-    {
-        None = 0,
-        Cursor = 1 << 0,
-        Status = 1 << 1,
-        FunctionKeyBar = 1 << 2,
-        CursorVisual = 1 << 3,
-        Full = 1 << 30,
     }
 
     private readonly record struct FileEditorInput(

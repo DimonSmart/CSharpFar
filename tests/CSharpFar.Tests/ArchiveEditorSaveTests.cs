@@ -27,6 +27,38 @@ public sealed class ArchiveEditorSaveTests : IDisposable
 
     private static LocalFilePanelSource Local() => new(new FileSystemService());
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Load_ArchiveAndLocalPreserveIdenticalTextFormat(bool utf16)
+    {
+        const string text = "one\r\nдва\n三\r";
+        Encoding encoding = utf16 ? new UnicodeEncoding(false, true) : new UTF8Encoding(true);
+        string localPath = Path.Combine(_folder, "local.txt");
+        File.WriteAllText(localPath, text, encoding);
+        string archivePath = Path.Combine(_folder, "format.zip");
+        using (var zip = new ZipArchive(File.Create(archivePath), ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(zip.CreateEntry("doc.txt").Open(), encoding))
+            writer.Write(text);
+        await using var archive = await ArchiveFilePanelSource.CreateAsync(
+            Local(), PanelLocation.Local(archivePath), Path.GetFileName(archivePath));
+
+        var service = new EditorFileService(new AppSettings.EditorSettings());
+        var local = service.Load(localPath).Document;
+        var remote = (await service.LoadAsync(archive, "/doc.txt", "doc.txt")).Document;
+
+        Assert.Equal(encoding.CodePage, local.Format.Encoding.CodePage);
+        Assert.Equal(local.Format.Encoding.CodePage, remote.Format.Encoding.CodePage);
+        Assert.True(local.Format.EmitByteOrderMark);
+        Assert.True(remote.Format.EmitByteOrderMark);
+        Assert.Equal(EditorLineEnding.Mixed, local.Format.LineEnding);
+        Assert.Equal(local.Format.LineEnding, remote.Format.LineEnding);
+        Assert.Equal(text, local.Buffer.GetText(local.Format));
+        Assert.Equal(text, remote.Buffer.GetText(remote.Format));
+        Assert.False(local.IsDirty);
+        Assert.False(remote.IsDirty);
+    }
+
     [Fact]
     public async Task SaveAsync_UpdatesArchiveAndDocumentCleanState()
     {
