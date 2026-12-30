@@ -321,7 +321,7 @@ internal sealed partial class LargeFileViewer
     {
         if (state.IsHexMode)
         {
-            state.TopByteOffset = Math.Max(0, state.TopByteOffset - BinaryBytesPerRow);
+            state.TopByteOffset = Math.Max(0, state.TopByteOffset - ViewerPreparedHexContent.BytesPerRow);
         }
         else if (state.WrapLines)
         {
@@ -349,7 +349,7 @@ internal sealed partial class LargeFileViewer
     {
         if (state.IsHexMode)
         {
-            state.TopByteOffset += BinaryBytesPerRow;
+            state.TopByteOffset += ViewerPreparedHexContent.BytesPerRow;
         }
         else if (state.WrapLines)
         {
@@ -385,7 +385,7 @@ internal sealed partial class LargeFileViewer
         {
             state.TopByteOffset = Math.Max(
                 0,
-                state.TopByteOffset - (long)steps * BinaryBytesPerRow);
+                state.TopByteOffset - (long)steps * ViewerPreparedHexContent.BytesPerRow);
         }
         else if (state.WrapLines)
         {
@@ -428,7 +428,7 @@ internal sealed partial class LargeFileViewer
         int steps = Math.Max(1, contentHeight) * Math.Max(1, pages);
         if (state.IsHexMode)
         {
-            state.TopByteOffset += (long)steps * BinaryBytesPerRow;
+            state.TopByteOffset += (long)steps * ViewerPreparedHexContent.BytesPerRow;
         }
         else if (state.WrapLines)
         {
@@ -501,7 +501,7 @@ internal sealed partial class LargeFileViewer
             .ReadLinesAsync(
                 state.TopByteOffset,
                 1,
-                MaxWrappedLineCaptureBytes,
+                ViewerTextLayout.MaxWrappedLineCaptureBytes,
                 cancellationToken)
             .ConfigureAwait(false);
         if (scanned.Lines.Count == 0)
@@ -575,9 +575,9 @@ internal sealed partial class LargeFileViewer
 
         if (state.IsHexMode)
         {
-            long rowCount = (length + BinaryBytesPerRow - 1) / BinaryBytesPerRow;
+            long rowCount = (length + ViewerPreparedHexContent.BytesPerRow - 1) / ViewerPreparedHexContent.BytesPerRow;
             long maxTopRow = Math.Max(0, rowCount - visibleRows);
-            return new ViewerViewportPosition(maxTopRow * BinaryBytesPerRow, 0);
+            return new ViewerViewportPosition(maxTopRow * ViewerPreparedHexContent.BytesPerRow, 0);
         }
 
         if (length <= state.LineScanner.ContentStartOffset)
@@ -628,7 +628,7 @@ internal sealed partial class LargeFileViewer
         CancellationToken cancellationToken)
     {
         ScannedLines scanned = await state.LineScanner
-            .ReadLinesAsync(lineStart, 1, MaxWrappedLineCaptureBytes, cancellationToken)
+            .ReadLinesAsync(lineStart, 1, ViewerTextLayout.MaxWrappedLineCaptureBytes, cancellationToken)
             .ConfigureAwait(false);
         if (scanned.Lines.Count == 0)
             return 1;
@@ -645,7 +645,7 @@ internal sealed partial class LargeFileViewer
         int width,
         CancellationToken cancellationToken)
     {
-        if (RequiresStreamingWrappedLayout(line))
+        if (ViewerTextLayout.RequiresStreamingWrappedLayout(line))
         {
             var builder = new StreamingWrappedLineBuilder(
                 Math.Max(1, width),
@@ -687,12 +687,12 @@ internal sealed partial class LargeFileViewer
                 Math.Max(1, width),
                 cancellationToken)
             .ConfigureAwait(false);
-        PresentedLine resolved = ResolvePresentationForSearch(presented[0], state.SearchMatch);
+        PresentedLine resolved = ViewerTextLayout.ResolvePresentationForSearch(presented[0], state.SearchMatch);
 
         if (resolved.PreserveLineLayout)
             ClearWrappedLayoutCache();
 
-        WrappedLineLayout layout = CreateWrappedLineLayout(resolved, state.WordWrap, width);
+        WrappedLineLayout layout = ViewerTextLayout.CreateWrappedLineLayout(resolved, state.WordWrap, width);
         StoreWrappedLineLayout(
             CreateWrappedLayoutCacheKey(sourcePath, state, line, width),
             layout);
@@ -730,7 +730,7 @@ internal sealed partial class LargeFileViewer
         {
             state.TopByteOffset = Math.Max(
                 0,
-                state.TopByteOffset / BinaryBytesPerRow * BinaryBytesPerRow);
+                state.TopByteOffset / ViewerPreparedHexContent.BytesPerRow * ViewerPreparedHexContent.BytesPerRow);
             state.TopWrappedSegmentIndex = 0;
         }
         else

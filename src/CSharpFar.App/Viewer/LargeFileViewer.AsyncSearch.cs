@@ -141,7 +141,7 @@ internal sealed partial class LargeFileViewer
                 cancellationToken)
             .ConfigureAwait(false);
 
-        PresentedLine line = ResolvePresentationForSearch(presented[0], match);
+        PresentedLine line = ViewerTextLayout.ResolvePresentationForSearch(presented[0], match);
         int matchCell = match.CharacterIndex;
         if (line.TryMapSourceRange(
                 match.CharacterIndex,
