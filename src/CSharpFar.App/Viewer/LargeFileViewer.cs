@@ -1734,6 +1734,12 @@ internal sealed partial class LargeFileViewer
                 context is { RouteKind: UiInputRouteKind.KeyboardTarget, Target: not null } &&
                 context.Target == Keyboard)
             {
+                if (key.ExtendedModifiers != TerminalExtendedModifiers.None)
+                    return new InteractiveSurfaceRouteResult<ViewerInput>(
+                        key.Key.Key == ConsoleKey.C && key.TryGetMacTextEditingShortcut(out var shortcut)
+                            ? ViewerInput.FromKey(shortcut)
+                            : ViewerInput.None);
+
                 return new InteractiveSurfaceRouteResult<ViewerInput>(ViewerInput.FromKey(key.Key));
             }
 

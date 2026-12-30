@@ -792,6 +792,60 @@ public sealed class AnsiInputParserTests
         Assert.Equal(expectedModifiers, keyEvent.Key.Modifiers);
     }
 
+    [Theory]
+    [InlineData("\u001b[99;9u", ConsoleKey.C)]
+    [InlineData("\u001b[118;9u", ConsoleKey.V)]
+    public void ProductionParser_PreservesCommandClipboardChords(string sequence, ConsoleKey key)
+    {
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(sequence));
+        var parser = new AnsiConsoleInputParser();
+
+        Assert.True(parser.TryRead(new StreamAnsiInputByteReader(input, null), out var inputEvent));
+        var keyEvent = Assert.IsType<KeyConsoleInputEvent>(inputEvent);
+        Assert.Equal(TerminalExtendedModifiers.Super, keyEvent.ExtendedModifiers);
+        Assert.Equal(key, keyEvent.Key.Key);
+        Assert.Equal((ConsoleModifiers)0, keyEvent.Key.Modifiers);
+        Assert.Null(keyEvent.Text);
+        Assert.True(keyEvent.TryGetMacTextEditingShortcut(out var shortcut));
+        Assert.Equal(ConsoleModifiers.Control, shortcut.Modifiers);
+        Assert.Equal(key, shortcut.Key);
+    }
+
+    [Theory]
+    [InlineData("\u001b[1089::99;5u", ConsoleKey.C)] // Russian с on physical C
+    [InlineData("\u001b[1084::118;5u", ConsoleKey.V)] // Russian м on physical V
+    [InlineData("\u001b[1089::99;69u", ConsoleKey.C)] // Caps Lock + Ctrl+C
+    public void ProductionParser_UsesBaseLayoutForPhysicalClipboardChords(string sequence, ConsoleKey key)
+    {
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(sequence));
+        var parser = new AnsiConsoleInputParser();
+
+        Assert.True(parser.TryRead(new StreamAnsiInputByteReader(input, null), out var inputEvent));
+        var keyEvent = Assert.IsType<KeyConsoleInputEvent>(inputEvent);
+        Assert.Equal(key, keyEvent.Key.Key);
+        Assert.Equal(ConsoleModifiers.Control, keyEvent.Key.Modifiers);
+        Assert.Equal('\0', keyEvent.Key.KeyChar);
+        Assert.Null(keyEvent.Text);
+    }
+
+    [Theory]
+    [InlineData("\u001b[1089::99;;1089u", '\u0441', (ConsoleModifiers)0)]
+    [InlineData("\u001b[1089::99;7u", '\u0441', ConsoleModifiers.Control | ConsoleModifiers.Alt)]
+    [InlineData("\u001b[1089::99;6u", '\u0441', ConsoleModifiers.Control | ConsoleModifiers.Shift)]
+    [InlineData("\u001b[1089;5u", '\u0441', ConsoleModifiers.Control)]
+    public void ProductionParser_DoesNotGuessClipboardChordsWithoutPlainControlAndPhysicalKey(
+        string sequence, char expectedText, ConsoleModifiers modifiers)
+    {
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(sequence));
+        var parser = new AnsiConsoleInputParser();
+
+        Assert.True(parser.TryRead(new StreamAnsiInputByteReader(input, null), out var inputEvent));
+        var keyEvent = Assert.IsType<KeyConsoleInputEvent>(inputEvent);
+        Assert.Equal(ConsoleKey.NoName, keyEvent.Key.Key);
+        Assert.Equal(expectedText, keyEvent.Key.KeyChar);
+        Assert.Equal(modifiers, keyEvent.Key.Modifiers);
+    }
+
     [Fact]
     public void ProductionParser_PreservesAssociatedText()
     {

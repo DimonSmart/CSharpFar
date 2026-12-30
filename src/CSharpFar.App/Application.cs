@@ -384,10 +384,7 @@ public sealed class Application
     private bool CopyCommandLineSelection()
     {
         string? selectedText = _cmdLine.SelectedText;
-        if (!string.IsNullOrEmpty(selectedText))
-            _clipboard.TrySetText(selectedText);
-
-        return true;
+        return !string.IsNullOrEmpty(selectedText) && _clipboard.TrySetText(selectedText);
     }
 
     private bool PasteTextIntoCommandLine()

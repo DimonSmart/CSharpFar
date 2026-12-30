@@ -32,7 +32,7 @@ internal static class EnhancedTerminalKeyParser
     {
         string[] fields = body.Split(';', StringSplitOptions.None);
         if (fields.Length is < 1 or > 3 ||
-            !TryParseSubField(fields[0], out int keyCode))
+            !TryParseSubField(fields[0], out int keyCode, out int? baseLayoutKey))
         {
             return EnhancedTerminalKeyEvent.Unknown;
         }
@@ -59,14 +59,27 @@ internal static class EnhancedTerminalKeyParser
             return EnhancedTerminalKeyEvent.Unknown;
         }
 
-        return CreateEvent(keyCode, modifiers, key, 'u', associatedText);
+        // The third Kitty key-code field is the physical key in the standard layout.
+        // Use it only for plain Ctrl+C/V; normal text and other Far chords keep their identity.
+        const EnhancedModifiers chordModifiers = EnhancedModifiers.Shift | EnhancedModifiers.Alt |
+            EnhancedModifiers.Ctrl | EnhancedModifiers.Super | EnhancedModifiers.Hyper | EnhancedModifiers.Meta;
+        bool physicalClipboard = validUnicodeKey &&
+            (modifiers.ToEnhancedModifiers() & chordModifiers) == EnhancedModifiers.Ctrl &&
+            baseLayoutKey is 67 or 86 or 99 or 118;
+        if (physicalClipboard)
+        {
+            key = MapKittyKeyCode(baseLayoutKey!.Value);
+            associatedText = null;
+        }
+
+        return CreateEvent(keyCode, modifiers, key, 'u', associatedText, physicalClipboard);
     }
 
     private static EnhancedTerminalKeyEvent ParseNumbered(string body, char final)
     {
         string[] fields = body.Split(';', StringSplitOptions.None);
         if (fields.Length is < 1 or > 2 ||
-            !TryParseSubField(fields[0], out int keyCode))
+            !TryParseSubField(fields[0], out int keyCode, out _))
         {
             return EnhancedTerminalKeyEvent.Unknown;
         }
@@ -123,10 +136,11 @@ internal static class EnhancedTerminalKeyParser
         EnhancedModifierField modifiers,
         ConsoleKey key,
         char final,
-        string? associatedText)
+        string? associatedText,
+        bool physicalClipboard = false)
     {
         ConsoleModifiers consoleModifiers = modifiers.ToConsoleModifiers();
-        char keyChar = (modifiers.ToEnhancedModifiers() & EnhancedModifiers.Super) != 0
+        char keyChar = physicalClipboard || (modifiers.ToEnhancedModifiers() & EnhancedModifiers.Super) != 0
             ? '\0'
             : GetKeyChar(keyCode, key, associatedText);
         var consoleKey = new ConsoleKeyInfo(
@@ -228,9 +242,10 @@ internal static class EnhancedTerminalKeyParser
         return true;
     }
 
-    private static bool TryParseSubField(string field, out int value)
+    private static bool TryParseSubField(string field, out int value, out int? baseLayoutKey)
     {
         value = 0;
+        baseLayoutKey = null;
         string[] parts = field.Split(':', StringSplitOptions.None);
         if (parts.Length > 3 || !int.TryParse(parts[0], out value) || value < 0)
             return false;
@@ -239,9 +254,12 @@ internal static class EnhancedTerminalKeyParser
         // subfields must still be valid non-negative Unicode key codes.
         for (int i = 1; i < parts.Length; i++)
         {
-            if (parts[i].Length > 0 &&
-                (!int.TryParse(parts[i], out int alternate) || alternate < 0))
+            if (parts[i].Length == 0)
+                continue;
+            if (!int.TryParse(parts[i], out int alternate) || alternate < 0)
                 return false;
+            if (i == 2)
+                baseLayoutKey = alternate;
         }
 
         return true;

@@ -73,8 +73,10 @@ public sealed partial class FileEditorTests
         Assert.Equal("abca", File.ReadAllText(filePath));
     }
 
-    [Fact]
-    public void Show_CtrlC_CopiesSelectionToSystemClipboard()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Show_CtrlOrCommandC_CopiesSelectionToSystemClipboard(bool command)
     {
         string filePath = Path.Combine(_tempDir, "system-copy.txt");
         File.WriteAllText(filePath, "abc");
@@ -84,7 +86,10 @@ public sealed partial class FileEditorTests
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.F3, shift: false, alt: false, control: false));
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.RightArrow, shift: false, alt: false, control: false));
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.RightArrow, shift: false, alt: false, control: false));
-        driver.EnqueueKey(new ConsoleKeyInfo('\u0003', ConsoleKey.C, shift: false, alt: false, control: true));
+        if (command)
+            driver.EnqueueInput(new KeyConsoleInputEvent(new ConsoleKeyInfo('\0', ConsoleKey.C, false, false, false)) { ExtendedModifiers = TerminalExtendedModifiers.Super });
+        else
+            driver.EnqueueKey(new ConsoleKeyInfo('\u0003', ConsoleKey.C, shift: false, alt: false, control: true));
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.F10, shift: false, alt: false, control: false));
 
         ShowFileEditor(new ScreenRenderer(driver), filePath, clipboard: clipboard);
@@ -130,8 +135,10 @@ public sealed partial class FileEditorTests
         Assert.Equal("bc", File.ReadAllText(filePath));
     }
 
-    [Fact]
-    public void Show_CtrlV_PastesFromSystemClipboard()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Show_CtrlOrCommandV_PastesFromSystemClipboard(bool command)
     {
         string filePath = Path.Combine(_tempDir, "system-paste.txt");
         File.WriteAllText(filePath, "abc");
@@ -139,7 +146,10 @@ public sealed partial class FileEditorTests
 
         var driver = new FakeConsoleDriver(80, 25);
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.End, shift: false, alt: false, control: false));
-        driver.EnqueueKey(new ConsoleKeyInfo('\u0016', ConsoleKey.V, shift: false, alt: false, control: true));
+        if (command)
+            driver.EnqueueInput(new KeyConsoleInputEvent(new ConsoleKeyInfo('\0', ConsoleKey.V, false, false, false)) { ExtendedModifiers = TerminalExtendedModifiers.Super });
+        else
+            driver.EnqueueKey(new ConsoleKeyInfo('\u0016', ConsoleKey.V, shift: false, alt: false, control: true));
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.F2, shift: false, alt: false, control: false));
         driver.EnqueueKey(new ConsoleKeyInfo('\0', ConsoleKey.F10, shift: false, alt: false, control: false));
 
