@@ -159,7 +159,7 @@ public sealed partial class ApplicationNavigationTests
     }
 
     [Fact]
-    public void RenderCommandLineOnly_VtSupportedHiddenCommandLine_DoesNotAutoScroll()
+    public void Render_VtSupportedHiddenCommandLine_DoesNotAutoScroll()
     {
         var fs = new FakeFileSystemService();
         fs.AddDirectory(_tempDir);
@@ -173,7 +173,7 @@ public sealed partial class ApplicationNavigationTests
         driver.ClearRecordedOperations();
         driver.SetViewportOrigin(0, 4);
 
-        RenderCommandLineOnly(app);
+        Render(app);
 
         Assert.Equal(4, driver.GetViewport().Top);
         Assert.Equal(0, driver.TryScrollViewportToBottomCallCount);

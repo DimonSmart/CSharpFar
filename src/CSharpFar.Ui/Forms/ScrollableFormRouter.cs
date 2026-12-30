@@ -326,9 +326,6 @@ public sealed partial class ScrollableFormDialog
     private static FormRowTargetFrame? FindRowTarget(ScrollableFormFrame frame, UiTargetId target) =>
         frame.Targets.OfType<FormRowTargetFrame>().FirstOrDefault(value => value.Target == target);
 
-    private static FormRowTargetFrame? FindPrimaryRowFrame(ScrollableFormFrame frame, FormRow row) =>
-        frame.Targets.OfType<FormRowTargetFrame>().FirstOrDefault(value => ReferenceEquals(value.Row, row));
-
     private bool CancelTransientOverlayForFocusRequest(UiFocusRequest request)
     {
         return request.Kind switch

@@ -180,7 +180,7 @@ public sealed class CheckBoxColumnsRowTests
         Assert.Contains(canvas.Writes, write =>
             write.Text.Contains("disabled", StringComparison.Ordinal) &&
             write.Style.Foreground == UiTheme.Current.DisabledControlForeground);
-        Assert.False(row.TryGetCursor(new FormRowRenderContext(canvas, new Rect(0, 0, 20, 1), focused: true), out _));
+        Assert.False(((IFormCursorProvider)row).TryGetCursor(new FormRowRenderContext(canvas, new Rect(0, 0, 20, 1), focused: true), out _));
     }
 
     private static CheckBoxRow Check(string label) => new(new CheckBoxLine(label));

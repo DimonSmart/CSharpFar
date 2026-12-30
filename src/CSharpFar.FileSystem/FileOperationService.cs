@@ -1143,18 +1143,6 @@ public sealed partial class FileOperationService : IFileOperationService, IFileO
     private static bool IsSourceNewer(string source, string destination) =>
         File.GetLastWriteTime(source) > File.GetLastWriteTime(destination);
 
-    private static void DeleteFileTarget(string path)
-    {
-        if (!File.Exists(path))
-            return;
-
-        var attributes = File.GetAttributes(path);
-        if ((attributes & FileAttributes.ReadOnly) != 0)
-            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-
-        File.Delete(path);
-    }
-
     private static CopyResumeSourceSnapshot GetSourceSnapshot(string path, bool followLink = false)
     {
         var source = new FileInfo(path);
