@@ -28,9 +28,8 @@ namespace CSharpFar.App.Bootstrap;
 
 internal sealed class ApplicationServices
 {
-    public required ScreenRenderer Screen { get; init; }
     public required PanelController PanelController { get; init; }
-    public required CommandHistoryNavigator CommandHistoryNavigator { get; init; }
+    public required CommandLineInputController CommandLineInput { get; init; }
     public required CommandCompletionController CommandCompletionController { get; init; }
     public required CommandLineCommandExecutor CommandLineCommandExecutor { get; init; }
     public required ExternalConsoleCommandRunner ExternalConsoleCommandRunner { get; init; }
@@ -41,7 +40,6 @@ internal sealed class ApplicationServices
     public required UserMenuStore UserMenu { get; init; }
     public required Action DrainUiActions { get; init; }
     public required AppSettingsAlias Settings { get; init; }
-    public required ITextClipboard Clipboard { get; init; }
     public required ApplicationSession Session { get; init; }
     public required DefaultMenuDefinitionProvider MenuProvider { get; init; }
     public required ApplicationServiceCallbacks Callbacks { get; init; }

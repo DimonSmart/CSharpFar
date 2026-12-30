@@ -396,7 +396,7 @@ public sealed partial class ApplicationInputDispatcherTests
         Func<FilePanelState>? rightPanel = null,
         Action<FilePanelState, PanelSide, FilePanelItem>? openPanelItem = null,
         Action<PanelSide>? toggleSelectAllPanelItems = null,
-        Func<ApplicationWorkspaceMode, bool>? pasteTextIntoCommandLine = null,
+        Func<bool>? pasteTextIntoCommandLine = null,
         Func<string, object?, bool>? execute = null,
         Func<ConsoleModifiers, bool>? setFunctionKeyLayer = null)
     {
@@ -418,7 +418,7 @@ public sealed partial class ApplicationInputDispatcherTests
             ExecuteRegisteredCommand = execute ?? ((_, _) => false),
             ToggleSelectAllPanelItems = toggleSelectAllPanelItems ?? (_ => { }),
             CopyCommandLineSelection = () => false,
-            PasteTextIntoCommandLine = pasteTextIntoCommandLine ?? (_ => false),
+            PasteTextIntoCommandLine = pasteTextIntoCommandLine ?? (() => false),
             OnCommandLineTextEdited = () => { },
             CloseSearchResultsPanel = (_, _) => { },
             ExecuteCommand = _ => { },

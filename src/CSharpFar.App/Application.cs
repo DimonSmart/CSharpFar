@@ -18,7 +18,6 @@ using CSharpFar.App.UserMenu;
 using CSharpFar.App.Viewer;
 using CSharpFar.Console;
 using CSharpFar.Console.Input;
-using CSharpFar.Console.Models;
 using CSharpFar.Core.Abstractions;
 using CSharpFar.Core.Controllers;
 using CSharpFar.Core.Highlighting;
@@ -37,7 +36,6 @@ namespace CSharpFar.App;
 public sealed class Application
 {
 
-    private readonly ScreenRenderer _screen;
     private readonly ApplicationRuntime _runtime;
     private readonly PanelController _ctrl;
     private readonly PanelFileViewerService _panelFileViewer;
@@ -57,8 +55,7 @@ public sealed class Application
     private readonly ApplicationWorkspaceModeController _workspaceModeController;
     private readonly NativeModuleCatalog _moduleCatalog;
     private readonly ModulePanelOpener _modulePanelOpener;
-    private readonly CommandHistoryNavigator _commandHistoryNavigator;
-    private readonly CommandCompletionController _commandCompletionController;
+    private readonly CommandLineInputController _commandLineInput;
     private readonly CommandLineCommandExecutor _commandLineCommandExecutor;
     private readonly ExternalConsoleCommandRunner _externalConsoleCommandRunner;
     private readonly AppSettingsAlias _settings;
@@ -66,7 +63,6 @@ public sealed class Application
     private readonly ApplicationPluginUi? _pluginUi;
     private readonly IReadOnlyList<string> _startupPluginErrors;
     private readonly Action? _saveSettings;
-    private readonly ITextClipboard _clipboard;
 
     private readonly ApplicationSession _session;
     private readonly PanelQuickSearchController _panelQuickSearch;
@@ -74,15 +70,12 @@ public sealed class Application
 
     private FilePanelState _left => _session.Panels.Left;
     private FilePanelState _right => _session.Panels.Right;
-    private CommandLineState _cmdLine => _session.CommandLine.State;
-    private CommandCompletionState _commandCompletion => _session.CommandLine.Completion;
     private PanelSide _active
     {
         get => _session.Panels.ActiveSide;
         set => _session.Panels.ActiveSide = value;
     }
     private ApplicationState _state => _session.App;
-    private UiTransientState _ui => _session.Ui;
     private PanelViewMode _leftViewMode
     {
         get => _session.Panels.LeftViewMode;
@@ -160,17 +153,14 @@ public sealed class Application
 
     internal Application(ApplicationServices services)
     {
-        _screen = services.Screen;
         _pluginRuntime = services.PluginRuntime;
         _pluginUi = services.PluginUi;
         _startupPluginErrors = services.StartupPluginErrors;
         _ctrl = services.PanelController;
-        _commandHistoryNavigator = services.CommandHistoryNavigator;
-        _commandCompletionController = services.CommandCompletionController;
+        _commandLineInput = services.CommandLineInput;
         _commandLineCommandExecutor = services.CommandLineCommandExecutor;
         _externalConsoleCommandRunner = services.ExternalConsoleCommandRunner;
         _settings = services.Settings;
-        _clipboard = services.Clipboard;
         _saveSettings = services.SaveSettings;
         _session = services.Session;
         _topMenu = services.TopMenu;
@@ -224,15 +214,9 @@ public sealed class Application
     {
         context.ExecuteRegisteredCommand = ExecuteRegisteredCommand;
         context.ToggleSelectAllPanelItems = ToggleSelectAllPanelItems;
-        context.CopyCommandLineSelection = CopyCommandLineSelection;
-        context.PasteTextIntoCommandLine = PasteTextIntoCommandLine;
         context.SetFunctionKeyLayer = SetFunctionKeyLayer;
-        context.OnCommandLineTextEdited = OnCommandLineTextEdited;
         context.CloseSearchResultsPanel = CloseSearchResultsPanel;
         context.ExecuteCommand = ExecuteCommand;
-        context.BrowseCommandHistory = BrowseCommandHistory;
-        context.HideCommandCompletion = HideCommandCompletion;
-        context.ResetCommandHistoryNavigation = ResetCommandHistoryNavigation;
         context.TryGoUp = TryGoUp;
         context.OpenPanelItem = OpenPanelItem;
     }
@@ -240,8 +224,6 @@ public sealed class Application
     private void BindMouseInputContext(MouseInputContext context)
     {
         context.ExecuteRegisteredCommand = ExecuteRegisteredCommand;
-        context.PasteTextIntoCommandLine = PasteTextIntoCommandLine;
-        context.ResetCommandHistoryNavigation = ResetCommandHistoryNavigation;
         context.SafeRefresh = SafeRefresh;
         context.OpenPanelItem = OpenPanelItem;
     }
@@ -373,28 +355,6 @@ public sealed class Application
     internal int VisibleRows(PanelSide side) =>
         _panelWorkspace.VisibleRows(side);
 
-    private bool CopyCommandLineSelection()
-    {
-        string? selectedText = _cmdLine.SelectedText;
-        return !string.IsNullOrEmpty(selectedText) && _clipboard.TrySetText(selectedText);
-    }
-
-    private bool PasteTextIntoCommandLine()
-        => PasteTextIntoCommandLine(_panelWorkspace.IsPanelsMode
-            ? ApplicationWorkspaceMode.Panels
-            : ApplicationWorkspaceMode.HiddenCommandLine);
-
-    private bool PasteTextIntoCommandLine(ApplicationWorkspaceMode mode)
-    {
-        if (!_clipboard.TryGetText(out string text) || string.IsNullOrEmpty(text))
-            return true;
-
-        _cmdLine.InsertText(text);
-        OnCommandLineTextEdited();
-
-        return true;
-    }
-
     private bool CanExecuteFunctionKeyCommand(string commandId) =>
         _commandRegistry.CanExecute(commandId);
 
@@ -404,51 +364,11 @@ public sealed class Application
     private void ToggleSelectAllPanelItems(PanelSide side) =>
         _ctrl.ToggleSelectAll(GetPanelState(side), PanelOptions, VisibleRows(side));
 
-    private void OnCommandLineTextEdited()
-    {
-        ResetCommandHistoryNavigation();
-        _commandCompletion.TemporarilyHidden = false;
-        RefreshCommandCompletion();
-    }
-
-    private void RefreshCommandCompletion()
-    {
-        _commandCompletionController.Refresh(
-            _cmdLine,
-            HasCommandCompletionRows());
-    }
-
-    private bool HasCommandCompletionRows()
-    {
-        var size = LastRenderSizeOrCurrent();
-        return CommandCompletionLayout.VisibleRows(size) > 0;
-    }
-
-    private ConsoleSize LastRenderSizeOrCurrent() =>
-        _ui.LastRenderViewport?.Size ?? _screen.GetSize();
-
-    internal void HideCommandCompletion(bool temporarily)
-    {
-        _commandCompletionController.Hide(temporarily);
-    }
-
-    private bool BrowseCommandHistory(int direction, CommandHistoryNavigationStart start)
-    {
-        _commandHistoryNavigator.Browse(_cmdLine, direction, start);
-        HideCommandCompletion(temporarily: false);
-        return true;
-    }
-
-    internal void ResetCommandHistoryNavigation()
-    {
-        _commandHistoryNavigator.Reset();
-    }
-
     internal void ResetTransientNavigationUi()
     {
         ClosePanelQuickSearch();
-        HideCommandCompletion(temporarily: false);
-        ResetCommandHistoryNavigation();
+        _commandLineInput.HideCompletion(temporarily: false);
+        _commandLineInput.ResetHistory();
     }
 
     internal FilePanelState PassiveState => _active == PanelSide.Left ? _right : _left;

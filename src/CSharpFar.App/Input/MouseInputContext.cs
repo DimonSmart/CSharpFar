@@ -17,8 +17,8 @@ internal sealed class MouseInputContext
     public required Action<PanelSide> SetActiveSide { get; init; }
     public required Func<PanelSide, FilePanelState> GetPanelState { get; init; }
     public Func<string, object?, bool> ExecuteRegisteredCommand { get; set; } = (_, _) => throw Missing();
-    public Func<bool> PasteTextIntoCommandLine { get; set; } = () => throw Missing();
-    public Action ResetCommandHistoryNavigation { get; set; } = () => throw Missing();
+    public required Func<bool> PasteTextIntoCommandLine { get; init; }
+    public required Action ResetCommandHistoryNavigation { get; init; }
     public Action<FilePanelState, int> SafeRefresh { get; set; } = (_, _) => throw Missing();
     public Action<FilePanelState, PanelSide, FilePanelItem> OpenPanelItem { get; set; } =
         (_, _, _) => throw Missing();

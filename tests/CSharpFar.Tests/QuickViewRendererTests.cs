@@ -262,6 +262,8 @@ public class QuickViewRendererTests : IDisposable
             PanelOptions = () => new AppSettings.PanelOptionsSettings(),
             SetActiveSide = _ => { },
             GetPanelState = _ => new FilePanelState(),
+            PasteTextIntoCommandLine = () => false,
+            ResetCommandHistoryNavigation = () => { },
             ToggleQuickViewDirectoryMonitor = () => { toggles++; return true; },
         };
 

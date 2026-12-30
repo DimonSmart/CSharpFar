@@ -37,7 +37,7 @@ internal sealed class ApplicationCommandLineKeyboardHandler
             return ApplicationInputHandlingResult.FromHandled(_context.CopyCommandLineSelection());
 
         if (KeyboardShortcutClassifier.IsPlainControlKey(key, ConsoleKey.V, '\u0016'))
-            return CommandLineChanged(_context.PasteTextIntoCommandLine(frame.Mode));
+            return CommandLineChanged(_context.PasteTextIntoCommandLine());
 
         if (ShouldUseStandardNavigation(key, frame) ||
             key.Key is ConsoleKey.Delete or ConsoleKey.Backspace)
@@ -119,7 +119,7 @@ internal sealed class ApplicationCommandLineKeyboardHandler
                 NotifyCommandLineEdit();
                 return CommandLineChanged();
             case ConsoleKey.V:
-                return CommandLineChanged(_context.PasteTextIntoCommandLine(frame.Mode));
+                return CommandLineChanged(_context.PasteTextIntoCommandLine());
             default:
                 return ApplicationInputHandlingResult.FromHandled(true);
         }
