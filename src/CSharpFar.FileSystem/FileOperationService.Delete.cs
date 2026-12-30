@@ -17,7 +17,7 @@ public sealed partial class FileOperationService
 
         public async Task ExecuteProviderAsync(
             FileOperationRequest request,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             var sources = RequireSourceLocations(request);
@@ -62,7 +62,7 @@ public sealed partial class FileOperationService
         private static async Task DeleteProviderItemsAsync(
             IReadOnlyList<ProviderDeletePlanItem> items,
             IFilePanelSource source,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             foreach (var plannedItem in items)
@@ -90,7 +90,7 @@ public sealed partial class FileOperationService
         }
 
 
-        public void ExecuteLocal(FileOperationRequest request, OperationState state, CancellationToken cancellationToken)
+        public void ExecuteLocal(FileOperationRequest request, FileOperationState state, CancellationToken cancellationToken)
         {
             var plan = BuildDeletePlan(RequireLocalSourcePaths(request), state, cancellationToken);
             state.SetTotals(plan.TotalBytes, plan.Items.Count);
@@ -139,7 +139,7 @@ public sealed partial class FileOperationService
 
         private static DeletePlan BuildDeletePlan(
             IReadOnlyList<string> sources,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             var items = new List<DeletePlanItem>();
@@ -160,7 +160,7 @@ public sealed partial class FileOperationService
 
         private static long ScanLocalDeleteSource(
             string path,
-            OperationState state,
+            FileOperationState state,
             ref int files,
             ref int folders,
             ref long bytes,
@@ -192,7 +192,7 @@ public sealed partial class FileOperationService
 
         private async Task<DeleteProviderPlan> BuildProviderDeletePlanAsync(
             IReadOnlyList<PanelLocation> sources,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             var items = new List<ProviderDeletePlanItem>();
@@ -212,7 +212,7 @@ public sealed partial class FileOperationService
 
         private async Task<long> ScanProviderDeleteSourceAsync(
             PanelLocation location,
-            OperationState state,
+            FileOperationState state,
             ProviderScanCounts counts,
             CancellationToken cancellationToken)
         {

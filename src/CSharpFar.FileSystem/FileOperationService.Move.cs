@@ -26,7 +26,7 @@ public sealed partial class FileOperationService
         public async Task MoveProviderAsync(
             FileOperationRequest request,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             ValidateMoveConflictDecision(request.Options.DefaultConflictDecision);
@@ -79,7 +79,7 @@ public sealed partial class FileOperationService
             IFilePanelSource source,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             foreach (var item in plan)
@@ -100,7 +100,7 @@ public sealed partial class FileOperationService
         private async Task MoveAcrossProvidersAsync(
             FileOperationRequest request,
             IFileOperationConflictResolver resolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             ValidateProviderCopyOptions(request.Options);
@@ -212,7 +212,7 @@ public sealed partial class FileOperationService
         }
 
         private async Task RemoveCopiedSourcesAsync(
-            IFilePanelSource source, MoveCopyReceipts receipts, OperationState state,
+            IFilePanelSource source, MoveCopyReceipts receipts, FileOperationState state,
             CancellationToken cancellationToken, bool countFiles, bool requireCompleteTree)
         {
             // Check directory versions before our own file removals can change
@@ -245,7 +245,7 @@ public sealed partial class FileOperationService
             FilePanelItem sourceItem,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             string targetPath = destinationPath;
@@ -353,7 +353,7 @@ public sealed partial class FileOperationService
             string destinationPath,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state) =>
+            FileOperationState state) =>
             state.Conflicts.Resolve(
                 options,
                 conflictResolver,
@@ -366,7 +366,7 @@ public sealed partial class FileOperationService
             string destinationPath,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             PanelProviderCapabilities required =
@@ -460,7 +460,7 @@ public sealed partial class FileOperationService
             string sourcePath,
             string destinationPath,
             FilePanelItem destinationItem,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             if (source is not IFileOperationBatch && source is not IRecoverableEntryRenameProvider)
@@ -520,7 +520,7 @@ public sealed partial class FileOperationService
         private Task<CopyOutcome> CopyLocalAsync(
             FileOperationRequest request,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken,
             string? rootTarget = null) =>
             owner.CopyProviderAsync(
@@ -530,7 +530,7 @@ public sealed partial class FileOperationService
         public async Task MoveAsync(
             FileOperationRequest request,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             ValidateMoveConflictDecision(request.Options.DefaultConflictDecision);
@@ -621,7 +621,7 @@ public sealed partial class FileOperationService
             string destination,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken,
             bool allowFallback)
         {
@@ -786,7 +786,7 @@ public sealed partial class FileOperationService
             bool destinationIsDirectory,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state) =>
+            FileOperationState state) =>
             state.Conflicts.Resolve(
                 options,
                 conflictResolver,
@@ -798,7 +798,7 @@ public sealed partial class FileOperationService
             string destination,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             EnsureLocalMergeDirectory(source);
@@ -845,7 +845,7 @@ public sealed partial class FileOperationService
             SafeLocalFilePublisher.DestinationSnapshot? expectedDestination,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken,
             bool allowFallback)
         {
@@ -910,7 +910,7 @@ public sealed partial class FileOperationService
             SafeLocalFilePublisher.DestinationSnapshot? expectedDestination,
             FileOperationOptions options,
             IFileOperationConflictResolver conflictResolver,
-            OperationState state,
+            FileOperationState state,
             CancellationToken cancellationToken)
         {
             string staging = GenerateReplaceTemporaryPath(destination, "new");
@@ -1054,7 +1054,7 @@ public sealed partial class FileOperationService
             }
         }
 
-        private void CleanupOwnedLocalPath(string path, OperationState state, string message)
+        private void CleanupOwnedLocalPath(string path, FileOperationState state, string message)
         {
             if (!File.Exists(path) && !Directory.Exists(path))
                 return;
@@ -1087,7 +1087,7 @@ public sealed partial class FileOperationService
             string source,
             string destination,
             bool sourceWasFile,
-            OperationState state)
+            FileOperationState state)
         {
             long bytes = sourceWasFile && File.Exists(destination) ? GetFileSize(destination) : 0;
             state.MovedCount++;

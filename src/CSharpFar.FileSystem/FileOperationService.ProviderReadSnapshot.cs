@@ -17,7 +17,7 @@ public sealed partial class FileOperationService
 
         public static async Task<ProviderReadSnapshot> PrepareAsync(
             IFilePanelSource source, string sourcePath, string destinationPath, long? expectedLength,
-            OperationState state, CancellationToken cancellationToken)
+            FileOperationState state, CancellationToken cancellationToken)
         {
             string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                 $"csharpfar-copy-input-{Guid.NewGuid():N}.tmp");

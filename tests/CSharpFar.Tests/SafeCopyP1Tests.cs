@@ -132,6 +132,41 @@ public sealed class SafeCopyP1Tests : IDisposable
         AssertNoStaging();
     }
 
+    [Fact]
+    public async Task CancelDuringReliableRetry_PreservesDestinationAndCleansStaging()
+    {
+        string source = Write(_src, "data.bin", new string('X', 3 * 1024 * 1024));
+        string destination = Write(_dst, "data.bin", "ORIGINAL");
+        using var cancellation = new CancellationTokenSource();
+        int retries = 0;
+        var dependencies = FileOperationServiceDependencies.Default with
+        {
+            OpenFileStream = (path, mode, access, share, bufferSize, options) =>
+            {
+                Stream stream = FileOperationServiceDependencies.Default.OpenFileStream(
+                    path, mode, access, share, bufferSize, options);
+                return path == source && access == FileAccess.Read
+                    ? new FailAfterFirstRead(stream) : stream;
+            },
+            DelayAsync = (_, token) =>
+            {
+                retries++;
+                cancellation.Cancel();
+                return Task.FromCanceled(token);
+            },
+        };
+
+        FileOperationResult result = await new FileOperationService(dependencies).ExecuteAsync(
+            Request(source, destination, CopyMode.Reliable), null, new OverwriteResolver(), cancellation.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Equal(0, result.CopiedCount);
+        Assert.Equal(1, retries);
+        Assert.Equal("ORIGINAL", File.ReadAllText(destination));
+        Assert.Equal(3 * 1024 * 1024, new FileInfo(source).Length);
+        AssertNoStaging();
+    }
+
     [Theory]
     [InlineData(ConflictDecisionMode.Skip, "ORIGINAL")]
     [InlineData(ConflictDecisionMode.Overwrite, "NEW")]
