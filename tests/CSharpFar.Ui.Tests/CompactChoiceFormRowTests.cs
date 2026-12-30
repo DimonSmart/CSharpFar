@@ -74,7 +74,7 @@ public sealed class CompactChoiceFormRowTests
             var context = new FormRowRenderContext(canvas, bounds, focused: true);
             row.Render(context);
 
-            Assert.True(row.TryGetCursor(context, out FormCursorPlacement cursor));
+            Assert.True(((IFormCursorProvider)row).TryGetCursor(context, out FormCursorPlacement cursor));
             Assert.InRange(cursor.X, bounds.X, bounds.Right - 1);
             Assert.Equal(bounds.Y, cursor.Y);
         });
@@ -91,7 +91,7 @@ public sealed class CompactChoiceFormRowTests
         UiTestRender.Render(screen, canvas =>
         {
             var context = new FormRowRenderContext(canvas, new Rect(2, 1, 10, 1), focused: false);
-            Assert.False(row.TryGetCursor(context, out FormCursorPlacement cursor));
+            Assert.False(((IFormCursorProvider)row).TryGetCursor(context, out FormCursorPlacement cursor));
             Assert.Equal(default, cursor);
         });
     }
@@ -105,7 +105,7 @@ public sealed class CompactChoiceFormRowTests
         UiTestRender.Render(screen, canvas =>
         {
             var context = new FormRowRenderContext(canvas, new Rect(2, 1, 0, 1), focused: true);
-            Assert.False(row.TryGetCursor(context, out FormCursorPlacement cursor));
+            Assert.False(((IFormCursorProvider)row).TryGetCursor(context, out FormCursorPlacement cursor));
             Assert.Equal(default, cursor);
         });
     }
