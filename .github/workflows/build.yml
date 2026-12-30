@@ -1,6 +1,8 @@
 name: Build
 
 on:
+  push:
+    branches: [ci/viewer-renderer-20261230]
   workflow_dispatch:
 
 permissions:
